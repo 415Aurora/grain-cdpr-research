@@ -21,7 +21,16 @@ let animation,
   z = '2',
   group = '9',
   limits = 'per_line';
+const escapeText = (s) =>
+  String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const updates = (window.UPDATES || []).map((item) => [
+  escapeText(item.version),
+  escapeText(item.title),
+  escapeText(item.date.slice(0, 16).replace('T', ' ')) + '　' + escapeText(item.note),
+  '',
+]);
 const historyList = [
+  ...updates,
   [
     '0.5.0.dev5',
     '自动作业规划',
@@ -48,10 +57,13 @@ const events = (list, full = false) =>
   `<div class="time">${list.map(([v, t, d, url]) => `<div class="event"><b>v${v}</b><strong>${t}</strong>${full ? `<p>${d}</p>${url ? link(url, '关联实验') : ''}` : ''}</div>`).join('')}</div>`;
 function bars() {
   const rows = D.layouts.filter((x) => x.resistance_N === [500, 1000][load]);
+  const ceiling = Math.max(40, ...rows.map((r) => Math.ceil(r.floor_fraction * 10) * 10));
+  const valid = rows.filter((r) => r.status === 'ok');
+  const best = valid.sort((a, b) => b.floor_fraction - a.floor_fraction)[0];
   $('#barbox').innerHTML =
     `<div class="row"><h3>各布置的全仓覆盖率</h3>${tabs(['500 N', '1000 N'], load, 'load', 'tight')}</div>
- <div>${rows.map((r) => `<div class="barrow"><span>${r.layout}</span><div class="track"><div style="width:${r.floor_fraction * 250}%"></div></div>${r.status === 'ok' ? `<b>${pct(r.floor_fraction)}</b><span class="muted">${r.swept_area_m2} m²</span>` : '<b>无路径</b><span class="muted">—</span>'}</div>`).join('')}</div>
- <p class="note">Z = 2 m，刮板宽 3 m，全仓面积 1,296 m²。横条刻度为 0–40%。${load ? '三种布置在此假设阻力下没有可规划的目标区。' : '相同阻力下，四绳布置的去重扫掠面积最大。'}</p>`;
+ <div>${rows.map((r) => `<div class="barrow"><span>${r.layout}</span><div class="track"><div style="width:${(r.floor_fraction * 10000) / ceiling}%"></div></div>${r.status === 'ok' ? `<b>${pct(r.floor_fraction)}</b><span class="muted">${r.swept_area_m2} m²</span>` : '<b>无路径</b><span class="muted">—</span>'}</div>`).join('')}</div>
+ <p class="note">Z = 2 m，刮板宽 3 m，全仓面积 1,296 m²。横条刻度为 0–${ceiling}%。${best ? '本组最高覆盖率为 ' + pct(best.floor_fraction) + '（' + best.layout + '）。' : '本组没有可规划路径。'}</p>`;
 }
 function home() {
   const passed = tests.tests - tests.errors - tests.skipped - tests.failures;
@@ -60,8 +72,8 @@ function home() {
  <div class="btns"><a class="btn primary" href="#experiments">查看实验数据 <span>→</span></a><a class="btn ghost" href="#replay">▷　四屏回放</a></div></div>
  <div id="stage"><svg viewBox="0 0 590 330" role="img" aria-label="四绳平台在仓内按仿真路径运行" id="model"></svg>
  <div class="controls"><button aria-label="播放仿真" id="play">▶</button><span>C4 · 32×</span><input aria-label="回放时间" id="seek" type="range" min="0" max="${D.path.length - 1}"><span id="now"></span></div></div></section>
- <section class="metricbar">${stat('开发版本', 'v' + D.dev, '', '实验快照 v' + D.version)}${stat('自动化测试', passed, '/ ' + tests.tests, '已通过 · ' + D.checked)}${stat('静力交叉复核', fmt(D.audit), '次', D.differences + ' 次判定分歧')}${stat('基线目标区覆盖率', pct(baseline.target_fraction), '', baseline.covered_target_m2 + ' / ' + baseline.target_area_m2 + ' m² · 四绳')}</section>
- <div class="row"><h2>实验与进展</h2><small>快照日期　${D.date}</small></div>
+ <section class="metricbar">${stat('开发版本', 'v' + D.dev, '', '作业规划 v' + D.version)}${stat('最近测试通过数', passed, '/ ' + tests.tests, (D.testTime || D.checked).slice(0, 16).replace('T', ' '))}${stat('静力交叉复核', fmt(D.audit), '次', D.differences + ' 次判定分歧')}${stat('基线目标区覆盖率', pct(baseline.target_fraction), '', baseline.covered_target_m2 + ' / ' + baseline.target_area_m2 + ' m² · 四绳')}</section>
+ <div class="row"><h2>实验与进展</h2><small>研究记录　${escapeText((window.UPDATES?.[0]?.date || D.date).slice(0, 16).replace('T', ' '))}</small></div>
  <div class="grid"><section id="barbox" class="panel"></section>
  <section class="panel"><div class="row"><h3>功能更新</h3>${link('#progress', '所有版本')}</div>${events(historyList.slice(0, 4))}</section></div>
  <div class="row"><h2>研究模块</h2>${link('#manage', '管理研究任务')}</div>
@@ -70,6 +82,9 @@ function home() {
    ['02', '工作空间', '调整高度、载荷组合和预张力，比较可行网格。', '#workspace'],
    ['03', '轨迹验证', '复核 6 m 直线运动调整时长前后的超速点。', '#timing'],
    ['04', '三维工作台', '回看 C4、C6X、C6Y 与 C8 同步运动时的张力。', '#replay'],
+   ...(D.design
+     ? [['05', '布置优化', '比较锚点与作业参数变化后的全仓覆盖率、用时和张力余量。', '#design']]
+     : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -170,16 +185,44 @@ function model() {
   play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 const routes = ['experiments', 'workspace', 'timing', 'replay'];
+if (D.design) routes.push('design');
 function experiments(id) {
+  const stamp = D.sources?.[id];
   main.innerHTML =
     intro(
       '02　/　Experiments',
       '实验数据',
-      `v${D.version}　·　${D.date}　·　除历史回放外，数据来自同一发布包。`,
+      stamp
+        ? `v${stamp.version}　·　${stamp.utc.replace('T', ' ')} UTC　·　仿真结果`
+        : '历史回放 · 录制版本见下方',
     ) +
-    tabs(['作业规划', '工作空间', '轨迹验证', '四屏回放'], routes.indexOf(id), 'route') +
+    tabs(
+      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化'].slice(0, routes.length),
+      routes.indexOf(id),
+      'route',
+    ) +
     '<div id="result" class="section"></div>';
-  [planning, workspace, timing, replay][routes.indexOf(id)]();
+  [planning, workspace, timing, replay, design][routes.indexOf(id)]();
+}
+function design() {
+  const modes = {
+    baseline: '共同可行区基线',
+    directional: '分向作业',
+    reserve: '预留合力余量',
+    fixed: '固定锚点',
+    ceiling: '顶面锚点',
+    perimeter: '周边锚点',
+  };
+  const ordered = [...D.design].sort((a, b) => b[6] - a[6]);
+  const winner = ordered[0];
+  $('#result').innerHTML =
+    `<section class="panel"><div class="row"><h2>布置与作业参数联合优化</h2><div class="btns">${dl('design', '方案数据 CSV')}${dl('sensitivity', '张力敏感性 CSV')}</div></div>
+ <p>本轮包含 ${ordered.length} 个通过逐点复核的方案和 ${D.sensitivityCount} 组张力边界敏感性试验。表格按全仓覆盖率排序，各行的锚点约束和作业参数可能不同。</p>
+ <div class="pair section">${stat('本轮最高全仓覆盖率', pct(winner[6]), '', winner[0] + ' · ' + modes[winner[1]])}${stat('该方案去重扫掠面积', fmt(winner[5], 2), 'm²', '规划用时 ' + fmt(winner[7] / 60, 2) + ' 分钟')}</div>
+ <div style="overflow:auto"><table style="min-width:650px;width:100%;text-align:right;white-space:nowrap;line-height:2.3">
+ <thead><tr><th>布置</th><th>策略</th><th>全仓覆盖率</th><th>用时 / min</th><th>最大张力 / N</th><th>最小合力余量 / N</th></tr></thead>
+ <tbody>${ordered.map((r) => `<tr><td>${r[0]}</td><td>${modes[r[1]]}</td><td><b>${pct(r[6])}</b></td><td>${fmt(r[7] / 60, 2)}</td><td>${fmt(r[8], 1)}</td><td>${fmt(r[9], 2)}</td></tr>`).join('')}</tbody></table></div>
+ <p class="note">仅比较本轮已复核候选方案。不同的覆盖率、作业时长、张力和合力余量需要综合权衡。离散仿真不证明全局最优或现场可实施性。</p></section>`;
 }
 function map(points, alt, s) {
   const rect = (x, y, w, h, c) =>
@@ -204,7 +247,7 @@ function planning() {
  <div><h3>${names[scenario]} · ${s.work_passes} 趟作业</h3>
  <p>四绳平台定高 2 m，刮板宽 3 m，假设往返阻力为 500 N。转场卸载，作业时沿 X 轴往返。</p>
  <div class="pair section">${stat('目标区覆盖率', pct(s.target_fraction), '', s.covered_target_m2 + ' / ' + s.target_area_m2 + ' m²')}${stat('全仓覆盖率', pct(s.floor_fraction), '', s.swept_area_m2 + ' / 1,296 m²')}${stat('作业与转场总用时', fmt(s.duration_s, 2), 's', '含转场与折点停稳')}${stat('目标区漏扫', s.missed_target_m2, 'm²', '重复扫掠 ' + s.overlap_m2 + ' m²')}</div>
- <p>${['首末两个网格中心各距边界半格。两端合计漏扫 28 m²。', '刮板可以扫过平台中心无法进入的部分缓冲区。全仓扫掠面积比目标区内覆盖面积多 10 m²。', '隔离带将目标区一分为二。规划器只能覆盖其中一侧，另一侧仍计入目标面积。'][scenario]}</p></div></div>
+ <p>本方案共完成 ${fmt(s.checks)} 次采样及换载检查，绳速峰值 ${fmt(s.peak_line_speed_m_s, 6)} m/s。</p></div></div>
  <p class="note">每格 1 m × 1 m，右方为 +X，上方为 +Y。目标区包含满足往返及转场条件的网格，漏扫按目标区计算。全仓覆盖率按去重扫掠面积计算。</p></section>
  <div class="grid"><section id="barbox" class="panel"></section><section class="panel"><h3>跨布置实验</h3><p>下方数据表包含四种布置、两档阻力共 8 组无禁区工况。目标区随布置变化，请使用全仓比例比较实际扫掠范围。</p><div class="btns section">${dl('sweep_layouts', '布置对照 CSV')}<button class="btn light" id="download">当前场景 JSON ↓</button></div></section></div>`;
   bars();
@@ -297,10 +340,16 @@ function replay() {
 }
 function progress() {
   main.innerHTML =
-    intro('03　/　Milestones', '版本进展', '开发分支 v' + D.dev + '　·　以下实验记录截至 v' + D.version) +
+    intro('03　/　Milestones', '版本进展', '开发版本 v' + D.dev + '　·　实验按各自的生成时间和版本记录。') +
     `<div class="grid"><section class="panel"><h2>已记录功能</h2>${events(historyList, true)}</section>
- <div><section class="panel"><div class="row"><h3>V0.6　动力学与执行器</h3><span class="tag warm">开发阶段</span></div>
- <p>从准静态模型扩展至加速度、驱动限制和绳索响应。后续验证关注静态极限、步长收敛和能量一致性。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>
+ <div><section class="panel"><div class="row"><h3>最新实验记录</h3><span class="tag warm">独立更新</span></div>
+ ${Object.entries(D.sources || {})
+   .map(
+     ([name, s]) =>
+       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
+   )
+   .join('')}
+ <p class="note">测试记录 ${(D.testTime || D.checked).replace('T', ' ')}（本机时间）<br>共 ${tests.tests} 项，失败 ${tests.failures} 项，错误 ${tests.errors} 项，跳过 ${tests.skipped} 项。测试独立统计，不代表各组实验都在这轮测试中运行。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>
  <section class="panel section"><h3>后续研究计划</h3>${events([
    ['0.7', '控制算法'],
    ['0.8', 'ROS 2 与硬件在环准备'],

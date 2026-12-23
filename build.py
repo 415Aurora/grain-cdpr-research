@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import re
 import tomllib
 import zipfile
@@ -13,9 +14,11 @@ HERE = Path(__file__).resolve().parent
 PUBLIC = HERE / "docs"
 parser = argparse.ArgumentParser()
 parser.add_argument("project", type=Path)
+parser.add_argument("--out", type=Path, default=PUBLIC)
 parser.add_argument("--release", type=Path, help="Use a specific local release zip for all results")
 parser.add_argument("--video", action="store_true", help="Copy the reviewed comparison recording")
 args = parser.parse_args()
+PUBLIC = args.out
 source = args.project / "outputs"
 if args.release:
     source = zipfile.Path(args.release) / args.release.stem / "outputs"
@@ -48,12 +51,22 @@ def check_public(data):
         raise ValueError("Unexpected text in public data")
 
 
+def stamp(record):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.dev\d+)?", record["version"]):
+        raise ValueError("Unexpected version")
+    return dict(version=record["version"], utc=record["timestamp_utc"][:19])
+
+
+def finite(value):
+    if type(value) not in (float, int) or not math.isfinite(value):
+        raise ValueError("Expected a finite measurement")
+    return value
+
+
 top, plan = read("topology_comparison"), read("sweep_plan")
 version = plan["version"]
-if top["version"] != version or plan["config"]["silo"] != dict(
-    length_m=36, width_m=36, height_m=12
-):
-    raise ValueError("Run a consistent set of 36 × 36 × 12 m experiments first")
+if any(r["config"]["silo"] != dict(length_m=36, width_m=36, height_m=12) for r in (top, plan)):
+    raise ValueError("Unknown silo dimensions")
 dev = tomllib.loads((args.project / "pyproject.toml").read_text(encoding="utf-8"))["project"][
     "version"
 ]
@@ -64,6 +77,8 @@ data = dict(
     date=plan["timestamp_utc"][:10],
     tests={k: int(suite.get(k)) for k in ("tests", "errors", "failures", "skipped")},
     checked=suite.get("timestamp")[:10],
+    testTime=suite.get("timestamp")[:19],
+    sources=dict(experiments=stamp(plan), workspace=stamp(top)),
     anchors=plan["config"]["anchors_m"],
     exits=plan["config"]["platform_exit_points_local_m"],
     topo=[],
@@ -75,6 +90,8 @@ data = dict(
     borderline=0,
 )
 for r in top["results"]:
+    if r["layout"] not in ("C4", "C6X", "C6Y", "C8") or r["mode"] not in ("fixed_sum", "per_line"):
+        raise ValueError("Unexpected layout")
     audit = r["hull_audit"]
     data["audit"] += audit["checked"]
     data["differences"] += len(audit["disagreements"])
@@ -87,6 +104,8 @@ for r in top["results"]:
         raise ValueError("Missing workspace slices")
     data["topo"].append(model)
 for row in plan["comparisons"]:
+    if row["layout"] not in ("C4", "C6X", "C6Y", "C8") or row["status"] not in ("ok", "no_route"):
+        raise ValueError("Unknown comparison")
     data["layouts"].append(
         pick(
             row,
@@ -94,6 +113,10 @@ for row in plan["comparisons"]:
         )
     )
 for r in plan["results"]:
+    if r["status"] != "ok" or pick(r["parameters"], "z_m swath_m resistance_N") != dict(
+        z_m=2, swath_m=3, resistance_N=500
+    ):
+        raise ValueError("Changed sweep assumptions require a caption update")
     s = pick(
         r["coverage"],
         "covered_target_m2 target_area_m2 swept_area_m2 floor_fraction target_fraction overlap_m2 missed_target_m2",
@@ -115,15 +138,23 @@ data["path"] = [rounded([f["time_s"], *f["position_m"], *f["tensions_N"]]) for f
 files = {}
 for name in ("trajectory_baseline", "trajectory_demo"):
     move = read(name)
-    if move["version"] != version:
-        raise ValueError("Inconsistent trajectory version")
+    if name == "trajectory_baseline":
+        data["sources"]["timing"] = stamp(move)
+    elif move["version"] != data["sources"]["timing"]["version"]:
+        raise ValueError("Incomplete before/after trajectory comparison")
+    else:
+        data["sources"]["timing"] = stamp(move)
     r = pick(move["summary"], "duration_s samples speed_violations peak_line_speed_m_s")
     keys = ["time_s", "x_m", "y_m", "z_m", "max_abs_rate_m_s"] + [
         f"tension_{i}_N" for i in range(1, 5)
     ]
     with (source / (name + ".csv")).open(encoding="utf-8-sig") as f:
         rows = [rounded(float(row[k]) for k in keys) for row in csv.DictReader(f)]
-    if len(rows) != r["samples"]:
+    if (
+        len(rows) != r["samples"]
+        or abs(rows[-1][0] - r["duration_s"]) > 1e-5
+        or abs(max(row[4] for row in rows) - r["peak_line_speed_m_s"]) > 1e-5
+    ):
         raise ValueError("Unexpected trajectory length")
     files[name] = [keys, *rows]
     r["curve"] = [[v[0], v[4]] for v in rows]
@@ -139,8 +170,90 @@ for name, cols in [
     ),
 ]:
     keys = cols.split()
-    with (source / (name + ".csv")).open(encoding="utf-8-sig") as f:
-        files[name] = [keys] + [[row[k] or None for k in keys] for row in csv.DictReader(f)]
+    records = (
+        plan["comparisons"]
+        if name == "sweep_layouts"
+        else [
+            {**pick(model, "mode layout min_per_line_N"), **record}
+            for model in top["results"]
+            for record in model["summary"]
+        ]
+    )
+    files[name] = [keys] + [[row[k] for k in keys] for row in records]
+    if len(files[name]) - 1 != (
+        len(data["layouts"])
+        if name == "sweep_layouts"
+        else sum(len(r["summary"]) for r in top["results"])
+    ):
+        raise ValueError("Incomplete CSV")
+    for values in files[name][1:]:
+        for k, v in zip(keys, values, strict=True):
+            allowed = {
+                "layout": {"C4", "C6X", "C6Y", "C8"},
+                "mode": {"per_line", "fixed_sum"},
+                "status": {"ok", "no_route"},
+            }
+            if k in allowed:
+                if v not in allowed[k]:
+                    raise ValueError("Unexpected category")
+            elif v is not None:
+                finite(float(v))
+
+if (source / "optimization.json").is_file():
+    study = read("optimization")
+    data["sources"]["design"] = stamp(study)
+    data["design"] = []
+    columns = (
+        "swept_area_m2 floor_fraction duration_s max_tension_N min_force_margin_N checks".split()
+    )
+    files["design"] = [["layout", "mode", "z_m", "axis", "blade_angle_deg", *columns]]
+    for case in study["cases"]:
+        m = case["metrics"]
+        p = case["parameters"]
+        if (
+            case["layout"] not in ("C4", "C6X", "C6Y", "C8")
+            or case["mode"]
+            not in ("baseline", "directional", "reserve", "fixed", "ceiling", "perimeter")
+            or p["path_axis"] not in ("X", "Y")
+        ):
+            raise ValueError("Unknown design")
+        if (
+            m["status"] != "ok"
+            or case["independent"]["checks"] != m["checks"]
+            or finite(case["independent"]["max_residual_N"]) > 1e-3
+            or finite(case["independent"]["max_tension_violation_N"]) > 1e-3
+            or finite(case["independent"]["max_rate_error_m_s"]) >= 1e-8
+            or abs(m["floor_fraction"] - m["swept_area_m2"] / 1296) > 1e-7
+        ):
+            raise ValueError("Unverified design")
+        row = [
+            case["layout"],
+            case["mode"],
+            finite(p["z_m"]),
+            p["path_axis"],
+            finite(p["blade_angle_deg"]),
+            *[finite(m[k]) for k in columns],
+        ]
+        data["design"].append(row)
+        files["design"].append(row)
+    data["sensitivityCount"] = len(study["sensitivity"])
+    files["sensitivity"] = [["case", "lower_N", "upper_N", "status", *columns]]
+    for trial in study["sensitivity"]:
+        if trial["case"] not in {f"{c[0]}-{c[1]}" for c in data["design"]} or trial[
+            "status"
+        ] not in {"ok", "no_route"}:
+            raise ValueError("Unexpected sensitivity trial")
+        files["sensitivity"].append(
+            [
+                trial["case"],
+                finite(trial["lower_N"]),
+                finite(trial["upper_N"]),
+                trial["status"],
+                *[finite(trial[k]) if trial[k] is not None else None for k in columns],
+            ]
+        )
+    if not data["design"]:
+        raise ValueError("Empty design study")
 check_public(data)
 for rows in files.values():
     check_public(rows)
