@@ -1,0 +1,473 @@
+'use strict';
+const D = window.RESEARCH,
+  $ = (s) => document.querySelector(s),
+  main = $('#main');
+const repo = 'https://github.com/415Aurora/grain-cdpr-research';
+const fmt = (n, d = 0) => n.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
+const pct = (v) => fmt(v * 100, 2) + '%';
+const stat = (title, n, unit, detail) =>
+  `<div class="stat"><span>${title}</span><strong>${n} <em>${unit}</em></strong><small>${detail}</small></div>`;
+const intro = (id, title, desc) =>
+  `<div class="intro"><div class="kicker">${id}</div><h1>${title}</h1><p>${desc}</p></div>`;
+const link = (url, t) => `<a class="link" href="${url}">${t} →</a>`;
+const dl = (name, t) => `<a class="btn light" href="${name}.csv" download>${t} ↓</a>`;
+const tabs = (names, selected, group, cls = '') =>
+  `<div class="tabs ${cls}">${names.map((name, i) => `<button data-group="${group}" data-id="${i}" class="${i === selected ? 'active' : ''}" aria-pressed="${i === selected}">${name}</button>`).join('')}</div>`;
+const baseline = D.scenarios[0],
+  tests = D.tests;
+let animation,
+  scenario = 0,
+  load = 0,
+  z = '2',
+  group = '9',
+  limits = 'per_line';
+const historyList = [
+  [
+    '0.5.0.dev5',
+    '自动作业规划',
+    '按往返阻力和转场工况生成往复路径，统计去重扫掠、漏扫和重复面积。',
+    '#experiments',
+  ],
+  [
+    '0.5.0.dev4',
+    '三维交互工作台',
+    '拖动平台查看张力、净空和限位。四套布置可在同一时刻对照绳长、绳速和张力。',
+    '#replay',
+  ],
+  [
+    '0.5.0.dev3',
+    '多绳布置对照',
+    '引入 C4、C6X、C6Y、C8，比较两种张力下限设置下的共同可行区。',
+    '#workspace',
+  ],
+  ['0.5.0.dev2', '几何约束检查', '复核平台包络、墙面净空、绳间距与绳索相交。', '#workspace'],
+  ['0.5.0.dev1', '轨迹自动重定时', '保持起终点和路径，按绳速及驱动约束延长运动时间。', '#timing'],
+  ['0.4.1', '静力仿真基线', '建立固定姿态下的 XYZ 模型，求解张力并复核残差及上下限。', '#workspace'],
+];
+const events = (list, full = false) =>
+  `<div class="time">${list.map(([v, t, d, url]) => `<div class="event"><b>v${v}</b><strong>${t}</strong>${full ? `<p>${d}</p>${url ? link(url, '关联实验') : ''}` : ''}</div>`).join('')}</div>`;
+function bars() {
+  const rows = D.layouts.filter((x) => x.resistance_N === [500, 1000][load]);
+  $('#barbox').innerHTML =
+    `<div class="row"><h3>各布置的全仓覆盖率</h3>${tabs(['500 N', '1000 N'], load, 'load', 'tight')}</div>
+ <div>${rows.map((r) => `<div class="barrow"><span>${r.layout}</span><div class="track"><div style="width:${r.floor_fraction * 250}%"></div></div>${r.status === 'ok' ? `<b>${pct(r.floor_fraction)}</b><span class="muted">${r.swept_area_m2} m²</span>` : '<b>无路径</b><span class="muted">—</span>'}</div>`).join('')}</div>
+ <p class="note">Z = 2 m，刮板宽 3 m，全仓面积 1,296 m²。横条刻度为 0–40%。${load ? '三种布置在此假设阻力下没有可规划的目标区。' : '相同阻力下，四绳布置的去重扫掠面积最大。'}</p>`;
+}
+function home() {
+  const passed = tests.tests - tests.errors - tests.skipped - tests.failures;
+  main.innerHTML = `<section class="hero"><div class="copy"><div class="kicker">GRAIN-CDPR　/　研究档案</div>
+ <h1>粮仓绳驱平粮机器人</h1><p>在 36 × 36 × 12 m 的模拟粮仓中，对比不同绳索布置的张力可行区，验证自动平粮路径能覆盖多少仓底。</p>
+ <div class="btns"><a class="btn primary" href="#experiments">查看实验数据 <span>→</span></a><a class="btn ghost" href="#replay">▷　四屏回放</a></div></div>
+ <div id="stage"><svg viewBox="0 0 590 330" role="img" aria-label="四绳平台在仓内按仿真路径运行" id="model"></svg>
+ <div class="controls"><button aria-label="播放仿真" id="play">▶</button><span>C4 · 32×</span><input aria-label="回放时间" id="seek" type="range" min="0" max="${D.path.length - 1}"><span id="now"></span></div></div></section>
+ <section class="metricbar">${stat('开发版本', 'v' + D.dev, '', '实验快照 v' + D.version)}${stat('自动化测试', passed, '/ ' + tests.tests, '已通过 · ' + D.checked)}${stat('静力交叉复核', fmt(D.audit), '次', D.differences + ' 次判定分歧')}${stat('基线目标区覆盖率', pct(baseline.target_fraction), '', baseline.covered_target_m2 + ' / ' + baseline.target_area_m2 + ' m² · 四绳')}</section>
+ <div class="row"><h2>实验与进展</h2><small>快照日期　${D.date}</small></div>
+ <div class="grid"><section id="barbox" class="panel"></section>
+ <section class="panel"><div class="row"><h3>功能更新</h3>${link('#progress', '所有版本')}</div>${events(historyList.slice(0, 4))}</section></div>
+ <div class="row"><h2>研究模块</h2>${link('#manage', '管理研究任务')}</div>
+ <section class="grid">${[
+   ['01', '作业规划', '切换中央禁区与隔离带，查看路径、漏扫和覆盖率。', '#experiments'],
+   ['02', '工作空间', '调整高度、载荷组合和预张力，比较可行网格。', '#workspace'],
+   ['03', '轨迹验证', '复核 6 m 直线运动调整时长前后的超速点。', '#timing'],
+   ['04', '三维工作台', '回看 C4、C6X、C6Y 与 C8 同步运动时的张力。', '#replay'],
+ ]
+   .map(
+     ([id, t, p, url]) =>
+       `<a href="${url}" class="panel"><h3><span class="tag">${id}</span>　${t} ↗</h3><p>${p}</p></a>`,
+   )
+   .join('')}</section>`;
+  bars();
+  model();
+}
+function model() {
+  const P = ([x, y, z]) => [46 + 8.56 * x + 5.1 * y, 222 + 2.2 * x - 2.7 * y - 8.05 * z];
+  const line = (a, b, c, w = 1, extra = '') =>
+    `<path d="M${P(a)}L${P(b)}" fill="none" stroke="${c}" stroke-width="${w}" ${extra}/>`;
+  const poly = (pts, c, stroke = 'none') =>
+    `<polygon points="${pts.map((q) => P(q).join(',')).join(' ')}" fill="${c}" stroke="${stroke}"/>`;
+  const dot = (v, r, c) => `<circle cx="${P(v)[0]}" cy="${P(v)[1]}" r="${r}" fill="${c}"/>`;
+  const label = ([x, y], t, c = '#ade6d7', size = 12) =>
+    `<text x="${x}" y="${y}" fill="${c}" font-family="Consolas, monospace" font-size="${size}" text-anchor="middle">${t}</text>`;
+  const anchors = D.anchors,
+    floor = anchors.map(([x, y]) => [x, y, 0]);
+  let frame =
+    poly(floor, '#143f3e', '#66988e') +
+    poly([floor[2], floor[3], anchors[3], anchors[2]], '#579c8b20', '#5c9b91') +
+    poly([floor[0], floor[3], anchors[3], anchors[0]], '#6ebfac1c', '#5c9b91');
+  for (let i = 0; i <= 36; i++) {
+    const color = i % 6 ? '#35635f' : '#52847d';
+    frame += line([0, i, 0], [36, i, 0], color, 0.6) + line([i, 0, 0], [i, 36, 0], color, 0.6);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = anchors[i],
+      q = P(a);
+    frame += line(floor[i], a, '#83bfb3', 2) + line(a, anchors[(i + 1) % 4], '#93b8af', 1.1);
+    frame += dot(a, 8, '#74e8cb35') + dot(a, 4, '#a8ffdb') + dot(a, 1.9, '#275852');
+    frame += label([q[0] + [-19, 19, 21, -22][i], q[1] + [-6, 4, 4, 4][i]], 'C' + (i + 1));
+  }
+  frame += label([467, 279], '36 m') + label([193, 285], '36 m') + label([19, 185], '12 m');
+  frame += `<path d="M${baseline.segments.map((s) => P([s[1], s[2], 0]) + 'L' + P([s[3], s[4], 0])).join('M')}" fill="none" stroke="#76dac0" stroke-width="1.4" stroke-dasharray="4 4" opacity=".75"/>`;
+  $('#model').innerHTML = frame + '<g id="arm"></g>';
+  const slider = $('#seek'),
+    btn = $('#play');
+  let time = baseline.duration_s * 0.46,
+    index = D.path.findIndex((a) => a[0] >= time),
+    stamp = 0,
+    running = false;
+  function paint() {
+    const [t, x, y, z, ...forces] = D.path[index];
+    const corner = (a, b, h) => [x + a, y + b, z + h],
+      box = (h) => [corner(-2, -1.3, h), corner(2, -1.3, h), corner(2, 1.3, h), corner(-2, 1.3, h)];
+    let s = poly(box(-2), '#031918aa'),
+      top = box(0),
+      low = box(-0.85);
+    s += `<path d="M${D.path
+      .slice(0, index + 1)
+      .map((a) => P([a[1], a[2], 0]))
+      .join('L')}" stroke="#ffc052" stroke-width="2.3" fill="none"/>`;
+    s +=
+      poly([top[0], top[1], low[1], low[0]], '#b07124') +
+      poly([top[1], top[2], low[2], low[1]], '#f4a938') +
+      poly(top, '#ffd069', '#ffe9ad') +
+      poly(box(0.5), '#febb3c', '#ffdf7a');
+    anchors.forEach((a, i) => {
+      const v = corner(...D.exits[i]);
+      s += line(a, v, '#fbe6a3', 1.6) + dot(v, 2.2, '#ffedaa');
+      const [cx, cy] = P(a),
+        dx = [-18, 30, 18, -44][i];
+      s += label([cx + dx, cy + [15, 20, 22, -10][i]], Math.round(forces[i]) + ' N', '#ffe3a4', 12);
+    });
+    $('#arm').innerHTML = s;
+    $('#now').textContent = t.toFixed(1) + ' s';
+    slider.value = index;
+  }
+  function tick(ts) {
+    if (!running) return;
+    time = (time + Math.min(80, ts - (stamp || ts)) * 0.032) % baseline.duration_s;
+    stamp = ts;
+    const old = index;
+    if (time < D.path[index][0]) index = 0;
+    while (index < D.path.length - 1 && D.path[index + 1][0] <= time) index++;
+    if (index !== old) paint();
+    animation = requestAnimationFrame(tick);
+  }
+  function play(v) {
+    running = v;
+    stamp = 0;
+    cancelAnimationFrame(animation);
+    btn.textContent = v ? 'Ⅱ' : '▶';
+    btn.setAttribute('aria-label', v ? '暂停仿真' : '播放仿真');
+    if (v) animation = requestAnimationFrame(tick);
+  }
+  slider.oninput = () => {
+    play(false);
+    index = +slider.value;
+    time = D.path[index][0];
+    paint();
+  };
+  btn.onclick = () => play(!running);
+  paint();
+  play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+const routes = ['experiments', 'workspace', 'timing', 'replay'];
+function experiments(id) {
+  main.innerHTML =
+    intro(
+      '02　/　Experiments',
+      '实验数据',
+      `v${D.version}　·　${D.date}　·　除历史回放外，数据来自同一发布包。`,
+    ) +
+    tabs(['作业规划', '工作空间', '轨迹验证', '四屏回放'], routes.indexOf(id), 'route') +
+    '<div id="result" class="section"></div>';
+  [planning, workspace, timing, replay][routes.indexOf(id)]();
+}
+function map(points, alt, s) {
+  const rect = (x, y, w, h, c) =>
+    `<rect x="${x}" y="${36 - y - h}" width="${w}" height="${h}" fill="${c}"/>`;
+  const grid = Array.from({ length: 37 }, (_, i) => `M${i} 0v36M0 ${i}h36`).join('');
+  const route = s
+    ? s.segments
+        .map(
+          ([kind, x, y, u, v]) =>
+            `<path d="M${x} ${36 - y}L${u} ${36 - v}" fill="none" stroke="${kind === 'work' ? '#00624c' : '#ad6310'}" stroke-width=".21"/>`,
+        )
+        .join('')
+    : '';
+  return `<svg class="map" role="img" aria-label="${alt}" viewBox="-1 -1 38 38">${rect(0, 0, 36, 36, '#eef3ef')}${points.map(([x, y]) => rect(x, y, 1, 1, s ? '#aae2c9' : '#078161')).join('')}<path d="${grid}" stroke="white" stroke-width=".065"/>${s ? s.blocks.map(([a, b, c, d]) => rect(a, b, c - a, d - b, '#e5967a')).join('') : ''}${route}<rect width="36" height="36" stroke="#b6c8be" stroke-width=".1" fill="none"/></svg>`;
+}
+function planning() {
+  const s = D.scenarios[scenario],
+    names = ['无禁区', '中央禁区', '横向隔离带'];
+  $('#result').innerHTML =
+    `<section class="panel"><div class="row"><h2>四绳往复平粮路径</h2>${tabs(names, scenario, 'scenario', 'tight')}</div>
+ <div class="slide"><div>${map(s.cells, names[scenario] + '作业规划图', s)}<p style="text-align:center">浅绿为目标区，深绿为作业路径，橙色为转场，红色为禁区。</p></div>
+ <div><h3>${names[scenario]} · ${s.work_passes} 趟作业</h3>
+ <p>四绳平台定高 2 m，刮板宽 3 m，假设往返阻力为 500 N。转场卸载，作业时沿 X 轴往返。</p>
+ <div class="pair section">${stat('目标区覆盖率', pct(s.target_fraction), '', s.covered_target_m2 + ' / ' + s.target_area_m2 + ' m²')}${stat('全仓覆盖率', pct(s.floor_fraction), '', s.swept_area_m2 + ' / 1,296 m²')}${stat('作业与转场总用时', fmt(s.duration_s, 2), 's', '含转场与折点停稳')}${stat('目标区漏扫', s.missed_target_m2, 'm²', '重复扫掠 ' + s.overlap_m2 + ' m²')}</div>
+ <p>${['首末两个网格中心各距边界半格。两端合计漏扫 28 m²。', '刮板可以扫过平台中心无法进入的部分缓冲区。全仓扫掠面积比目标区内覆盖面积多 10 m²。', '隔离带将目标区一分为二。规划器只能覆盖其中一侧，另一侧仍计入目标面积。'][scenario]}</p></div></div>
+ <p class="note">每格 1 m × 1 m，右方为 +X，上方为 +Y。目标区包含满足往返及转场条件的网格，漏扫按目标区计算。全仓覆盖率按去重扫掠面积计算。</p></section>
+ <div class="grid"><section id="barbox" class="panel"></section><section class="panel"><h3>跨布置实验</h3><p>下方数据表包含四种布置、两档阻力共 8 组无禁区工况。目标区随布置变化，请使用全仓比例比较实际扫掠范围。</p><div class="btns section">${dl('sweep_layouts', '布置对照 CSV')}<button class="btn light" id="download">当前场景 JSON ↓</button></div></section></div>`;
+  bars();
+  $('#download').onclick = () =>
+    save('sweep-' + s.name, {
+      version: D.version,
+      grid_m: 1,
+      origin: 'SW',
+      layout: 'C4',
+      resistance_N: 500,
+      z_m: 2,
+      swath_m: 3,
+      ...s,
+    });
+}
+function workspace() {
+  const rows = D.topo.filter((r) => r.mode === limits || r.layout === 'C4');
+  const opts = (k, title, values, v) =>
+    `<label>${title}<select id="${k}">${values.map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+  $('#result').innerHTML =
+    `<section class="panel"><div class="row"><h2>共同可行区</h2>${dl('topology_cases', '分工况 CSV')}</div><div class="choices">
+ ${opts(
+   'z',
+   '高度',
+   ['1.5', '2', '2.5'].map((a) => [a, a + ' m']),
+   z,
+ )}${opts(
+   'group',
+   '工况',
+   [
+     ['5', '5 组 · 至 500 N'],
+     ['9', '9 组 · 至 1000 N'],
+   ],
+   group,
+ )}${opts(
+   'limits',
+   '张力下限',
+   [
+     ['per_line', '每绳 150 N'],
+     ['fixed_sum', '合计 600 N'],
+   ],
+   limits,
+ )}</div>
+ <div class="maps">${rows
+   .map((r, i) => {
+     const points = r.grids[z + '-' + group];
+     return `<div class="tile"><h3>${r.layout}</h3><small>${['四角', '四角与东西侧', '四角与南北侧', '四角与四边中点'][i]}</small>${map(points, r.layout + ' 共同通过 ' + points.length + ' 点')}<strong>${points.length}</strong><small> / 1296 点</small><div class="muted">每绳下限 ${r.min_per_line_N} N</div></div>`;
+   })
+   .join('')}</div>
+ <p>绿色网格表示该位置在所选全部工况下都通过静力和几何检查。五组包括仅重力以及沿 ±X、±Y 方向施加 500 N 假设外力，九组再增加四向 1000 N。每张图从仓顶俯视，向右为 +X，向上为 +Y。</p>
+ <p class="note">点数不能直接换算成作业面积。各绳张力下限合计 600 N 的选项仅用于敏感性分析。C4 在两种设置下相同。</p></section>
+ <section class="panel section"><h3>静力复核范围</h3><p>合力凸包独立复核 ${fmt(D.audit)} 次，和静力判定有 ${D.differences} 次分歧。${D.borderline} 次结果的绝对余量不超过 0.001 N。复核范围不含平台姿态变化、绳索垂度及冲击载荷。</p></section>`;
+  for (const k of ['z', 'group', 'limits'])
+    $('#' + k).onchange = (e) => {
+      if (k === 'z') z = e.target.value;
+      else if (k === 'group') group = e.target.value;
+      else limits = e.target.value;
+      workspace();
+      $('#' + k).focus({ preventScroll: true });
+    };
+}
+function timing() {
+  const X = (t) => 55 + t * 24,
+    Y = (v) => 228 - v * 480;
+  const lines = D.moves
+    .map(
+      (r, i) =>
+        `<path fill="none" d="M${r.curve.map(([t, v]) => X(t) + ',' + Y(v)).join('L')}" stroke="${i ? '#086a56' : '#d58532'}" stroke-width="3"/>`,
+    )
+    .join('');
+  const h = [0, 0.1, 0.2, 0.3, 0.4]
+    .map(
+      (v) =>
+        `<text x="15" y="${Y(v) + 5}">${v.toFixed(1)}</text><path d="M55 ${Y(v)}H700" stroke="${v === 0.3 ? '#a64332' : '#d8e6de'}" stroke-dasharray="${v === 0.3 ? '5 3' : 'none'}"/>`,
+    )
+    .join('');
+  const labels = [0, 5, 10, 15, 20, 25].map((t) => `<text x="${X(t)}" y="250">${t}s</text>`).join('');
+  $('#result').innerHTML =
+    `<section class="panel"><h2>直线移动 6 m 的绳速复核</h2><p>四绳平台从 (18, 18, 2) m 沿 +X 移动至 (24, 18, 2) m，假设外力为 +X 500 N。保持路径和外力不变，仅延长运动时间。</p>
+ <div class="grid"><div><svg class="chart" viewBox="0 0 720 266" role="img" aria-label="绳速对比曲线"><g fill="#53685d" font-size="15">${h}${labels}${lines}</g></svg>
+ <p>各时刻四根绳中最大的绝对绳速，单位 m/s。橙色为原始轨迹，绿色为重定时轨迹，虚线为 0.3 m/s 上限。</p></div><div class="list">${D.moves.map((r, i) => `<div class="panel"><h3>${i ? '重定时后' : '原始轨迹'} · ${fmt(r.duration_s, 2)} s</h3><p>最大采样绳速 ${fmt(r.peak_line_speed_m_s, 6)} m/s<br>超速采样点 ${r.speed_violations} / ${r.samples}</p>${dl(i ? 'trajectory_demo' : 'trajectory_baseline', '逐点 CSV')}</div>`).join('')}</div></div>
+ <p class="note">采样间隔 0.05 s。这里单独对四绳重定时，四种布置同步播放时则共用最长时长。此图显示离散采样值。</p></section>`;
+}
+function replay() {
+  $('#result').innerHTML =
+    `<section class="panel"><div class="row"><h2>四种布置 · 同轨迹回放</h2><span class="tag">历史影像 v0.5.0.dev4</span></div>
+ <p>从 (14, 15, 2) m 斜向升至 (23, 20, 2.5) m，假设 +X 500 N。四屏共用 57.60 s 时间轴，录像以 8 倍速播放。</p>
+ <video src="comparison.mp4" controls playsinline preload="metadata" aria-label="四绳、两种六绳和八绳同步演示"></video>
+ <p class="note">C8 前 240 个采样点张力无解，15.36 s 出现首个可行采样点。无解区间保留几何轨迹，张力曲线留空。录像用于展示仿真工作台的操作结果。</p></section>`;
+}
+function progress() {
+  main.innerHTML =
+    intro('03　/　Milestones', '版本进展', '开发分支 v' + D.dev + '　·　以下实验记录截至 v' + D.version) +
+    `<div class="grid"><section class="panel"><h2>已记录功能</h2>${events(historyList, true)}</section>
+ <div><section class="panel"><div class="row"><h3>V0.6　动力学与执行器</h3><span class="tag warm">开发阶段</span></div>
+ <p>从准静态模型扩展至加速度、驱动限制和绳索响应。后续验证关注静态极限、步长收敛和能量一致性。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>
+ <section class="panel section"><h3>后续研究计划</h3>${events([
+   ['0.7', '控制算法'],
+   ['0.8', 'ROS 2 与硬件在环准备'],
+   ['0.9', '粮食 DEM 联合仿真'],
+   ['1.0', '可复现数字样机'],
+ ])}</section>
+ <section class="panel"><h3>记录范围</h3><p>页面展示固定姿态、直线绳索、XYZ 平移模型。刮板载荷均为假设值。仿真结果不代表实测性能或实机安全范围。</p><p class="note">自动测试取自发布包 pytest.xml，工作空间来自 topology_comparison.json，规划来自 sweep_plan.json，轨迹来自 trajectory_baseline 与 trajectory_demo。公开下载仅保留实验字段。</p></section></div></div>`;
+}
+const key = 'grain-cdpr:tasks:v1';
+const states = ['待处理', '进行中', '已完成'];
+const defaults = [
+  '复核静态极限与准静态解的一致性',
+  '记录不同积分步长下的收敛性',
+  '对照执行器转速、转矩和功率边界',
+].map((title) => ({ title, status: 0 }));
+let tasks = defaults,
+  storageOK = true;
+function valid(a) {
+  return (
+    Array.isArray(a) &&
+    a.length <= 500 &&
+    a.every(
+      (t) =>
+        t &&
+        typeof t.title === 'string' &&
+        t.title.trim() &&
+        t.title.length <= 180 &&
+        [0, 1, 2].includes(t.status),
+    )
+  );
+}
+try {
+  const a = JSON.parse(localStorage.getItem(key));
+  if (valid(a)) tasks = a;
+} catch {
+  storageOK = false;
+}
+function save(name, obj) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function manage() {
+  main.innerHTML =
+    intro('04　/　Tasks', '任务管理', '个人清单只保存在当前浏览器。默认三项为建议验证任务，可自行修改。') +
+    `<div class="grid"><section class="panel"><div class="row"><h2>个人清单</h2><span class="tag" id="count"></span></div>
+ <form id="form"><input id="title" required maxlength="180" aria-label="任务内容" placeholder="输入下一项研究任务"><button class="btn">＋ 添加</button></form>
+ <div id="tasks"></div><p id="error" role="status" class="danger"></p>
+ <div class="btns section"><button class="btn light" id="export">导出清单 ↓</button><button class="btn light" id="import">导入清单 ↑</button><input id="file" type="file" accept=".json" hidden></div>
+ <p class="note">导入时按标题合并，保留本地同名任务。换设备前可导出 JSON 备份。</p></section>
+ <section class="panel" style="align-self:start"><h3>GitHub 协作</h3><p>需要跨设备跟踪或讨论的事项，可在公开仓库新建 Issue。公开内容由你在 GitHub 提交，个人清单不会自动上传。</p>
+ <div class="btns section"><a class="btn" href="${repo}/issues" target="_blank" rel="noopener">查看 Issues ↗</a><a class="btn light" href="${repo}/issues/new" target="_blank" rel="noopener">新建 Issue ↗</a></div>
+ <p class="note">公开仓库仅含研究网页与筛选后的仿真结果。请勿提交访问凭据或私有实验资料。</p></section></div>`;
+  function update(persist = true) {
+    if (persist) {
+      try {
+        localStorage.setItem(key, JSON.stringify(tasks));
+        storageOK = true;
+      } catch {
+        storageOK = false;
+      }
+    }
+    $('#error').textContent = storageOK ? '' : '当前浏览器无法保存，请在离开前导出。';
+    $('#count').textContent = `已完成 ${tasks.filter((t) => t.status === 2).length} / ${tasks.length}`;
+    $('#tasks').replaceChildren();
+    tasks.forEach((t, i) => {
+      const row = document.createElement('div');
+      row.className = 'task' + (t.status === 2 ? ' done' : '');
+      row.innerHTML = `<span class="text"></span><select aria-label="任务 ${i + 1} 状态">${states.map((s, j) => `<option value="${j}">${s}</option>`).join('')}</select><button class="link">编辑</button><button class="danger">删除</button>`;
+      row.firstChild.textContent = t.title;
+      const sel = row.querySelector('select');
+      sel.value = t.status;
+      sel.onchange = () => {
+        t.status = +sel.value;
+        update();
+      };
+      row.querySelector('.link').onclick = () => {
+        const v = prompt('编辑研究任务', t.title)?.trim();
+        if (v && v.length <= 180) {
+          t.title = v;
+          update();
+        } else if (v) $('#error').textContent = '标题最多 180 字。';
+      };
+      row.lastChild.onclick = () => {
+        if (confirm('删除这项任务？')) {
+          tasks.splice(i, 1);
+          update();
+        }
+      };
+      $('#tasks').append(row);
+    });
+  }
+  $('#form').onsubmit = (e) => {
+    e.preventDefault();
+    const title = $('#title').value.trim();
+    if (!title) return;
+    if (tasks.length >= 500) {
+      $('#error').textContent = '清单已满。';
+      return;
+    }
+    tasks.push({ title, status: 0 });
+    $('#title').value = '';
+    update();
+  };
+  $('#export').onclick = () => save('grain-cdpr-tasks', tasks);
+  $('#import').onclick = () => $('#file').click();
+  $('#file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      if (f.size > 1000000) throw Error();
+      const list = JSON.parse(await f.text());
+      if (!valid(list)) throw Error();
+      const titles = new Set(tasks.map((t) => t.title)),
+        next = [...tasks];
+      for (const { title, status } of list)
+        if (!titles.has(title)) {
+          next.push({ title, status });
+          titles.add(title);
+        }
+      if (!valid(next)) throw Error();
+      tasks = next;
+      update();
+    } catch {
+      $('#error').textContent = '导入失败，请检查 JSON 格式与清单数量。';
+    }
+    e.target.value = '';
+  };
+  update(false);
+}
+function render() {
+  cancelAnimationFrame(animation);
+  const id = location.hash.slice(1),
+    exp = routes.includes(id);
+  const route = exp ? 'experiments' : ['progress', 'manage'].includes(id) ? id : 'home';
+  document.querySelectorAll('nav a').forEach((a) => {
+    const active = a.hash === '#' + route;
+    a.classList.toggle('active', active);
+    if (active) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (exp) experiments(id);
+  else if (id === 'progress') progress();
+  else if (id === 'manage') manage();
+  else home();
+  window.scrollTo(0, 0);
+}
+main.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-group]');
+  if (!b) return;
+  const i = +b.dataset.id;
+  switch (b.dataset.group) {
+    case 'route':
+      location.hash = routes[i];
+      break;
+    case 'load':
+      load = i;
+      bars();
+      break;
+    case 'scenario':
+      scenario = i;
+      planning();
+      break;
+  }
+});
+window.addEventListener('hashchange', render);
+render();
