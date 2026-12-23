@@ -53,5 +53,19 @@ if (d.design) {
     d.design.length + 1,
   );
   for (const r of d.design) assert(r[6] >= 0 && r[6] <= 1 && r[10] > 0);
+  if (d.referenceCount !== undefined) {
+    const references = fs.readFileSync(dir + '/references.csv', 'utf8').trim().split('\n');
+    assert.equal(references.length, d.referenceCount + 1);
+    assert(d.referenceCount > 0);
+    for (const r of d.design) {
+      assert.equal(r.length, 21);
+      assert.deepEqual(r.slice(18), [0.05, 500, 550]);
+      assert(r[11] > 0 && r[12] >= 0 && r[17] >= r[12] - 1e-3);
+      assert(r.slice(13, 17).every(Number.isInteger));
+      assert(r[13] > 0 && r[14] >= r[13]);
+      assert(r[16] >= 0 && r[16] <= r[13] && r[16] <= r[15] && r[15] <= r[14]);
+      assert.equal(r[16] === 0, r[15] === 0);
+    }
+  }
 }
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

@@ -208,20 +208,34 @@ function design() {
   const modes = {
     baseline: '共同可行区基线',
     directional: '分向作业',
-    reserve: '预留合力余量',
+    reserve: '裕量 25 N · 重优化',
+    fine: '细网格 · 重优化',
+    fine25: '细网格 · 裕量 25 N',
+    stress: '裕量 50 N · 重优化',
+    held: '沿墙原布置 · 裕量 25 N',
+    refined: '沿墙原布置 · 细网格',
     fixed: '固定锚点',
     ceiling: '顶面锚点',
     perimeter: '周边锚点',
   };
   const ordered = [...D.design].sort((a, b) => b[6] - a[6]);
   const winner = ordered[0];
+  const spatial = D.referenceCount !== undefined;
+  const robust = ordered.find((r) => r[16] === 0);
+  const comparison =
+    spatial && robust && winner[16] > 0
+      ? `<p class="note"><b>覆盖率与阻力扰动</b>　最高覆盖方案的 ${winner[13]} 个作业段中有 ${winner[16]} 段出现静力不可行点。所有加密状态都通过的方案中，${robust[0]}（${modes[robust[1]]}）的名义覆盖率最高，为 ${pct(robust[6])}。该方案共检查 ${fmt(robust[14])} 个状态，名义最大单绳张力为 ${fmt(robust[8], 1)} N。</p>`
+      : '';
   $('#result').innerHTML =
     `<section class="panel"><div class="row"><h2>布置与作业参数联合优化</h2><div class="btns">${dl('design', '方案数据 CSV')}${dl('sensitivity', '张力敏感性 CSV')}</div></div>
  <p>本轮包含 ${ordered.length} 个通过逐点复核的方案和 ${D.sensitivityCount} 组张力边界敏感性试验。表格按全仓覆盖率排序，各行的锚点约束和作业参数可能不同。</p>
  <div class="pair section">${stat('本轮最高全仓覆盖率', pct(winner[6]), '', winner[0] + ' · ' + modes[winner[1]])}${stat('该方案去重扫掠面积', fmt(winner[5], 2), 'm²', '规划用时 ' + fmt(winner[7] / 60, 2) + ' 分钟')}</div>
- <div style="overflow:auto"><table style="min-width:650px;width:100%;text-align:right;white-space:nowrap;line-height:2.3">
- <thead><tr><th>布置</th><th>策略</th><th>全仓覆盖率</th><th>用时 / min</th><th>最大张力 / N</th><th>最小合力余量 / N</th></tr></thead>
- <tbody>${ordered.map((r) => `<tr><td>${r[0]}</td><td>${modes[r[1]]}</td><td><b>${pct(r[6])}</b></td><td>${fmt(r[7] / 60, 2)}</td><td>${fmt(r[8], 1)}</td><td>${fmt(r[9], 2)}</td></tr>`).join('')}</tbody></table></div>
+ ${spatial ? '<p>刮板宽 3 m。覆盖率、用时、张力和合力裕量均按假设阻力 500 N 计算。保持原路径，将作业阻力增至 550 N，以不超过 5 cm 的间距复核。受影响段包含至少一个静力不可行点，段数不能直接换算为漏扫面积。</p>' : ''}
+ ${comparison}
+ <div style="overflow:auto;margin-top:14px"><table style="min-width:760px;width:100%;text-align:right;white-space:nowrap;line-height:2.3">
+ <thead><tr><th>布置</th><th>策略</th><th>全仓覆盖率</th>${spatial ? '<th>受影响段 / 作业段</th><th>网格 / m</th>' : ''}<th>用时 / min</th><th>最大张力 / N</th><th>最小合力裕量 / N</th></tr></thead>
+ <tbody>${ordered.map((r) => `<tr><td>${r[0]}</td><td>${modes[r[1]]}</td><td><b>${pct(r[6])}</b></td>${spatial ? `<td><span class="tag ${r[16] ? 'warm' : ''}">${r[16]} / ${r[13]}</span></td><td>${r[11]}</td>` : ''}<td>${fmt(r[7] / 60, 2)}</td><td>${fmt(r[8], 1)}</td><td>${fmt(spatial ? r[17] : r[9], 3)}</td></tr>`).join('')}</tbody></table></div>
+ ${spatial ? `<div class="row note"><p>参考张力对照共 ${D.referenceCount} 组。保持路径和张力边界不变，仅调整分配目标，比较平均张力和触限次数。</p>${dl('references', '参考张力 CSV')}</div>` : ''}
  <p class="note">仅比较本轮已复核候选方案。不同的覆盖率、作业时长、张力和合力余量需要综合权衡。离散仿真不证明全局最优或现场可实施性。</p></section>`;
 }
 function map(points, alt, s) {

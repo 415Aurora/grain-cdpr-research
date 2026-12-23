@@ -207,13 +207,37 @@ if (source / "optimization.json").is_file():
         "swept_area_m2 floor_fraction duration_s max_tension_N min_force_margin_N checks".split()
     )
     files["design"] = [["layout", "mode", "z_m", "axis", "blade_angle_deg", *columns]]
+    spatial = "validation_spacing_m" in study["study"] or any(
+        "spatial" in c for c in study["cases"]
+    )
+    if spatial:
+        files["design"][0].extend(
+            "grid_m reserve_N work_passes spatial_checks stress_infeasible stress_failed_legs "
+            "spatial_min_margin_N spacing_m nominal_N stress_N".split()
+        )
+        ref_fields = (
+            "reference_N mean_tension_N at_lower at_upper checks floor_fraction".split()
+        )
+        files["references"] = [["layout", "mode", *ref_fields]]
     for case in study["cases"]:
         m = case["metrics"]
         p = case["parameters"]
         if (
             case["layout"] not in ("C4", "C6X", "C6Y", "C8")
             or case["mode"]
-            not in ("baseline", "directional", "reserve", "fixed", "ceiling", "perimeter")
+            not in (
+                "baseline",
+                "directional",
+                "reserve",
+                "fixed",
+                "ceiling",
+                "perimeter",
+                "fine",
+                "fine25",
+                "stress",
+                "refined",
+                "held",
+            )
             or p["path_axis"] not in ("X", "Y")
         ):
             raise ValueError("Unknown design")
@@ -234,9 +258,50 @@ if (source / "optimization.json").is_file():
             finite(p["blade_angle_deg"]),
             *[finite(m[k]) for k in columns],
         ]
+        if spatial:
+            s = case["spatial"]
+            if (
+                s["spacing_m"] != 0.05
+                or s["stress_load_N"] != 550
+                or s["stress_factor"] != 1.1
+                or p["resistance_N"] != 500
+                or p["swath_m"] != 3
+                or abs(finite(s["swept_area_m2"]) - m["swept_area_m2"]) > 1e-5
+                or s["stress_failed_legs"] != len(set(s["stress_segment_indices"]))
+                or not 0 <= s["stress_failed_legs"] <= m["work_passes"]
+                or not s["stress_failed_legs"]
+                <= s["stress_infeasible"]
+                <= s["work_checks"]
+                <= s["checks"]
+            ):
+                raise ValueError("Incomplete spatial checks or changed study conditions")
+            row.extend(
+                finite(v)
+                for v in (
+                    p.get("grid_step_m", 1),
+                    p.get("reserve_N", 0),
+                    m["work_passes"],
+                    s["checks"],
+                    s["stress_infeasible"],
+                    s["stress_failed_legs"],
+                    s["min_force_margin_N"],
+                    s["spacing_m"],
+                    p["resistance_N"],
+                    s["stress_load_N"],
+                )
+            )
+            for ref in case["reference"]:
+                if (
+                    abs(ref["floor_fraction"] - m["floor_fraction"]) > 1e-7
+                    or ref["checks"] != m["checks"]
+                ):
+                    raise ValueError("Reference tension comparison changed the nominal path")
+                files["references"].append([*row[:2], *[finite(ref[k]) for k in ref_fields]])
         data["design"].append(row)
         files["design"].append(row)
     data["sensitivityCount"] = len(study["sensitivity"])
+    if spatial:
+        data["referenceCount"] = len(files["references"]) - 1
     files["sensitivity"] = [["case", "lower_N", "upper_N", "status", *columns]]
     for trial in study["sensitivity"]:
         if trial["case"] not in {f"{c[0]}-{c[1]}" for c in data["design"]} or trial[

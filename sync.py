@@ -27,6 +27,7 @@ PAYLOAD = {
     "topology_cases.csv",
     "design.csv",
     "sensitivity.csv",
+    "references.csv",
 }
 
 
