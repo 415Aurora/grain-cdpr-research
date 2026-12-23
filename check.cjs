@@ -58,8 +58,16 @@ if (d.design) {
     assert.equal(references.length, d.referenceCount + 1);
     assert(d.referenceCount > 0);
     for (const r of d.design) {
-      assert.equal(r.length, 21);
-      assert.deepEqual(r.slice(18), [0.05, 500, 550]);
+      const width = d.design[0].length;
+      assert([21, 25].includes(width));
+      assert.equal(r.length, width);
+      assert.deepEqual(r.slice(18, 21), [0.05, 500, 550]);
+      if (width === 25) {
+        const [area, outside, missed, bound] = r.slice(21);
+        assert(area > 0 && area <= bound + 1e-5);
+        assert(Math.abs(area + outside - 1296) < 1e-5);
+        assert(Math.abs(r[5] + missed - area) < 1e-5);
+      }
       assert(r[11] > 0 && r[12] >= 0 && r[17] >= r[12] - 1e-3);
       assert(r.slice(13, 17).every(Number.isInteger));
       assert(r[13] > 0 && r[14] >= r[13]);

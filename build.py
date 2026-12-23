@@ -210,6 +210,10 @@ if (source / "optimization.json").is_file():
     spatial = "validation_spacing_m" in study["study"] or any(
         "spatial" in c for c in study["cases"]
     )
+    envelope = any("wall_envelope_m2" in c.get("spatial", {}) for c in study["cases"])
+    envelope_fields = [
+        "wall_envelope_m2", "wall_excluded_m2", "envelope_missed_m2", "any_fixed_angle_bound_m2"
+    ]
     if spatial:
         files["design"][0].extend(
             "grid_m reserve_N work_passes spatial_checks stress_infeasible stress_failed_legs "
@@ -219,6 +223,8 @@ if (source / "optimization.json").is_file():
             "reference_N mean_tension_N at_lower at_upper checks floor_fraction".split()
         )
         files["references"] = [["layout", "mode", *ref_fields]]
+        if envelope:
+            files["design"][0].extend(envelope_fields)
     for case in study["cases"]:
         m = case["metrics"]
         p = case["parameters"]
@@ -234,6 +240,10 @@ if (source / "optimization.json").is_file():
                 "perimeter",
                 "fine",
                 "fine25",
+                "fine50",
+                "angle",
+                "angle25",
+                "angle50",
                 "stress",
                 "refined",
                 "held",
@@ -290,6 +300,16 @@ if (source / "optimization.json").is_file():
                     s["stress_load_N"],
                 )
             )
+            if envelope:
+                area, outside, missed, bound = (finite(s[k]) for k in envelope_fields)
+                if (
+                    not 0 < area <= bound + 1e-5
+                    or min(outside, missed) < -1e-5
+                    or abs(area + outside - 1296) > 1e-5
+                    or abs(area - m["swept_area_m2"] - missed) > 1e-5
+                ):
+                    raise ValueError("Coverage and wall geometry disagree")
+                row.extend([area, outside, missed, bound])
             for ref in case["reference"]:
                 if (
                     abs(ref["floor_fraction"] - m["floor_fraction"]) > 1e-7

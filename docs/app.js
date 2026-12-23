@@ -211,6 +211,10 @@ function design() {
     reserve: '裕量 25 N · 重优化',
     fine: '细网格 · 重优化',
     fine25: '细网格 · 裕量 25 N',
+    fine50: '细网格 · 裕量 50 N',
+    angle: '方向细搜',
+    angle25: '方向细搜 · 裕量 25 N',
+    angle50: '方向细搜 · 裕量 50 N',
     stress: '裕量 50 N · 重优化',
     held: '沿墙原布置 · 裕量 25 N',
     refined: '沿墙原布置 · 细网格',
@@ -222,6 +226,9 @@ function design() {
   const winner = ordered[0];
   const spatial = D.referenceCount !== undefined;
   const robust = ordered.find((r) => r[16] === 0);
+  const geometry = winner.length === 25
+    ? `<p class="note"><b>最高覆盖方案的几何限制</b>　作业方向为 ${winner[3]}，刮板角度为 ${winner[4]}°。在当前平台姿态和墙距下，几何可扫范围为 ${fmt(winner[21], 2)} m²。范围内仍有 ${fmt(winner[23], 2)} m² 未扫，范围外有 ${fmt(winner[22], 2)} m²。计划覆盖了几何范围的 ${pct(winner[5] / winner[21])}。几何范围未考虑张力和路径连通性。</p>`
+    : '';
   const comparison =
     spatial && robust && winner[16] > 0
       ? `<p class="note"><b>覆盖率与阻力扰动</b>　最高覆盖方案的 ${winner[13]} 个作业段中有 ${winner[16]} 段出现静力不可行点。所有加密状态都通过的方案中，${robust[0]}（${modes[robust[1]]}）的名义覆盖率最高，为 ${pct(robust[6])}。该方案共检查 ${fmt(robust[14])} 个状态，名义最大单绳张力为 ${fmt(robust[8], 1)} N。</p>`
@@ -232,6 +239,7 @@ function design() {
  <div class="pair section">${stat('本轮最高全仓覆盖率', pct(winner[6]), '', winner[0] + ' · ' + modes[winner[1]])}${stat('该方案去重扫掠面积', fmt(winner[5], 2), 'm²', '规划用时 ' + fmt(winner[7] / 60, 2) + ' 分钟')}</div>
  ${spatial ? '<p>刮板宽 3 m。覆盖率、用时、张力和合力裕量均按假设阻力 500 N 计算。保持原路径，将作业阻力增至 550 N，以不超过 5 cm 的间距复核。受影响段包含至少一个静力不可行点，段数不能直接换算为漏扫面积。</p>' : ''}
  ${comparison}
+ ${geometry}
  <div style="overflow:auto;margin-top:14px"><table style="min-width:760px;width:100%;text-align:right;white-space:nowrap;line-height:2.3">
  <thead><tr><th>布置</th><th>策略</th><th>全仓覆盖率</th>${spatial ? '<th>受影响段 / 作业段</th><th>网格 / m</th>' : ''}<th>用时 / min</th><th>最大张力 / N</th><th>最小合力裕量 / N</th></tr></thead>
  <tbody>${ordered.map((r) => `<tr><td>${r[0]}</td><td>${modes[r[1]]}</td><td><b>${pct(r[6])}</b></td>${spatial ? `<td><span class="tag ${r[16] ? 'warm' : ''}">${r[16]} / ${r[13]}</span></td><td>${r[11]}</td>` : ''}<td>${fmt(r[7] / 60, 2)}</td><td>${fmt(r[8], 1)}</td><td>${fmt(spatial ? r[17] : r[9], 3)}</td></tr>`).join('')}</tbody></table></div>
