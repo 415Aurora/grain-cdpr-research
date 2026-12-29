@@ -872,6 +872,44 @@ if strategy_file.is_file():
     if len(set(pairs.values())) != 64:
         raise ValueError("Duplicate material samples")
     data["routeTiming"] = comparison
+
+# Only the unshifted, 50 mm grid results for the reviewed blade and bed cases.
+surface_file = source / "flotation/surface/summary.csv"
+if surface_file.is_file():
+    if "routeTiming" not in data:
+        raise ValueError("Missing center-start comparison")
+    with surface_file.open(encoding="utf-8-sig") as f:
+        trials = list(csv.DictReader(f))
+    lookup = {r["id"]: r for r in trials}
+    if len(trials) != 116 or len(lookup) != len(trials):
+        raise ValueError("Incomplete swath study")
+    surfaces = []
+    blades = ("lane500", "lane400", "full", "flush", "up5", "up10", "up15", "up20", "up25")
+    for material in ("center14", "center14_32", "center14_09", "center14_33"):
+        group = []
+        for blade in blades:
+            r = lookup[f"{material}_{blade}_p0"]
+            numbers = {k: finite(float(r[k])) for k in (
+                "phase_x", "phase_y", "area_m2", "net_width_m", "cut_2mm_m2", "cut_10mm_m2",
+                "min_share", "set_mean_m", "cut_mean_m", "total_mean_m", "total_max_m",
+                "total_sd_m", "mean_blade_depth_m")}
+            if (r["material"] != material or r["blade"] != blade
+                    or numbers["phase_x"] or numbers["phase_y"] or numbers["area_m2"] != 18
+                    or not math.isclose(numbers["net_width_m"], {"lane500": 2, "lane400": 2.2}.get(blade, 3))
+                    or not 0 <= numbers["cut_10mm_m2"] <= numbers["cut_2mm_m2"] <= 18 + 1e-8
+                    or not 0 <= numbers["min_share"] <= 1
+                    or not 0 <= numbers["total_mean_m"] <= numbers["total_max_m"] + 1e-9
+                    or not math.isclose(numbers["set_mean_m"] + numbers["cut_mean_m"],
+                                        numbers["total_mean_m"], abs_tol=1e-10)
+                    or r["events"] is None or r["passed"] != str(not r["events"])):
+                raise ValueError("Unexpected swath conditions or result")
+            depths = [numbers[k] for k in ("mean_blade_depth_m", "set_mean_m", "cut_mean_m", "total_sd_m")]
+            if not all(0 <= v <= .4 for v in depths):
+                raise ValueError("Invalid surface depth")
+            group.append([int(r["passed"] == "True"), round(100 * numbers["min_share"], 2),
+                          round(numbers["cut_10mm_m2"], 2), *[round(1000 * v, 2) for v in depths]])
+        surfaces.append(group)
+    data["swaths"] = surfaces
 check_public(data)
 for rows in files.values():
     check_public(rows)

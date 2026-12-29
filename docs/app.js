@@ -235,6 +235,40 @@ function routeTimingPanel() {
   </section>`;
 }
 
+function swathPanel() {
+  return `<section class="panel">
+    <div class="row"><h2>作业后，滑靴压痕和刮板残沟各有多深？</h2>
+      <span class="tag warm">中点起步 · 作业后表面仿真</span></div>
+    <p>在同一块 6 m × 3 m 的水平粮面上比较九种刃口设置。往返经过的区域只算一次。色条表示残沟深度达到 10 mm 的面积占 18 m² 作业区的比例。</p>
+    <label>粮床与载荷样本 <select id="swathBed">
+      <option value="0">标称参数</option><option value="1">松软样本</option>
+      <option value="2">高摩擦样本</option><option value="3">入粮冲击样本</option>
+    </select></label>
+    <p id="swathSummary" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:790px;text-align:right;border-spacing:8px">
+      <caption>作业结束时的表面统计，深度单位为毫米</caption>
+      <thead><tr><th scope="col">刃口设置</th><th scope="col">动态判据</th>
+        <th scope="col">最低承重</th><th scope="col">残沟 ≥ 10 mm<br>面积（m²）</th>
+        <th scope="col">平均入粮</th><th scope="col">平均压痕</th>
+        <th scope="col">平均残沟</th><th scope="col">总凹陷<br>标准差</th></tr></thead>
+      <tbody id="swathRows"></tbody>
+    </table></div>
+    <p class="note">留带宽度按单侧计，两种留带方案均下伸 30 mm。其余为全幅刃口，高度相对靴底。采用 50 mm 网格，原点无偏移，假设沟深保留 45%。动态判据只评价运行过程。10 mm 是观察值，模型未模拟粮粒横向回填，不能据此判断整平质量。</p>
+  </section>`;
+}
+
+function drawSwaths() {
+  const group = D.swaths[Number($('#swathBed').value)];
+  const labels = ['留带 500 mm', '留带 400 mm', '下伸 30 mm', '与靴底齐平',
+    ...[5,10,15,20,25].map(n => '抬高 ' + n + ' mm')];
+  $('#swathSummary').textContent = `所选样本中，九种设置有 ${group.filter(r => r[0]).length} 种通过动态判据。`;
+  $('#swathRows').innerHTML = group.map(([pass,share,area,...depths],i) =>
+    `<tr><th scope="row">${labels[i]}</th><td>${pass ? '通过' : '未通过'}</td>
+      <td>${share.toFixed(2)}%</td><td>${area.toFixed(2)}
+      <div style="height:5px;background:var(--line)"><div style="background:var(--pine);height:100%;width:${100*area/18}%"></div></div></td>
+      ${depths.map(v => `<td>${v.toFixed(2)}</td>`).join('')}</tr>`).join('');
+}
+
 function landingPanel() {
   const options = values => '<option value="">全部</option>' +
     values.map(n => `<option value="${n}">${n} m</option>`).join('');
@@ -367,9 +401,14 @@ function flotation() {
     <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
     ${link('#progress','查看承载模型与合成数据拟合记录')}</section>
     ${D.routeTiming ? routeTimingPanel() : ''}
+    ${D.swaths ? swathPanel() : ''}
     ${D.landings ? landingPanel() : ''}
     ${D.bladeEntry ? entryPanel() : ''}
     ${D.supportBands ? supportBands() : ''}`;
+  if (D.swaths) {
+    $('#swathBed').onchange = drawSwaths;
+    drawSwaths();
+  }
   if (D.bladeEntry) {
     $('#entryY').onchange = $('#entryTime').onchange = drawEntry;
     drawEntry();

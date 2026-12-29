@@ -262,4 +262,16 @@ if (d.routeTiming) {
     if (count === 64) assert(share >= 70 && tension >= 150 && error <= 10 && jerk <= 1);
   });
 }
+if (d.swaths) {
+  assert(d.routeTiming && d.swaths.length === 4);
+  for (const group of d.swaths) {
+    assert.equal(group.length, 9);
+    for (const row of group) {
+      assert(row.length === 7 && row.every(Number.isFinite));
+      const [pass, share, area, ...depths] = row;
+      assert((pass === 1 || pass === 0) && share >= (pass ? 70 : 0) && share <= 100);
+      assert(area >= 0 && area <= 18 && depths.every(n => n >= 0 && n <= 400));
+    }
+  }
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');
