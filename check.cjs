@@ -274,4 +274,21 @@ if (d.swaths) {
     }
   }
 }
+if (d.recovery) {
+  assert(d.routeTiming && d.recovery.length === 3);
+  for (const grid of d.recovery) {
+    assert.equal(grid.length, 9);
+    grid.forEach((rows, i) => {
+      assert.equal(rows.length, 4);
+      for (const [pass, share, tension, jerk, ...times] of rows) {
+        assert(pass === 0 || pass === 1);
+        assert([share, tension, jerk].every(x => Number.isFinite(x) && x >= 0));
+        if (pass) assert(share >= 70 && tension >= 150 && jerk <= 1);
+        assert(times.length === 4 && times.every(t => t === null ||
+          (Number.isFinite(t) && t >= 0 && t <= 5.842)));
+        if (!i) assert(times.every(t => t === 0));
+      }
+    });
+  }
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

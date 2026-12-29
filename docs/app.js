@@ -235,6 +235,45 @@ function routeTimingPanel() {
   </section>`;
 }
 
+function recoveryPanel() {
+  const pulses = ['无扰动基准', ...[75,200,300,450,600].map(n => '横滚力矩 ' + n + ' N·m'),
+    '单侧刮阻增至 2 倍', '单侧刮阻增至 5 倍', '刮阻暂时卸载'];
+  return `<section class="panel">
+    <div class="row"><h2>扰动撤除后，哪些指标能在换向前恢复？</h2>
+      <span class="tag warm">中点起步 · 跨沟减速</span></div>
+    <p>在第一段作业中施加扰动。每行与相同粮床、靴距和反馈设置下的无扰动轨迹比较。关闭承重反馈后，卷扬伺服仍工作。</p>
+    <div class="row"><label>粮床与刮阻参数 <select id="recoveryBed">
+      <option value="0">标称参数</option><option value="1">极值 110</option><option value="2">极值 175</option>
+    </select></label>
+    <label>首程扰动 <select id="recoveryPulse">${pulses.map((p,i) =>
+      `<option value="${i}" ${i === 4 ? 'selected' : ''}>${p}</option>`).join('')}</select></label></div>
+    <p id="recoverySummary" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:830px;text-align:center;border-spacing:5px 9px">
+      <caption>整程判据和各指标恢复时间（秒）</caption>
+      <thead><tr><th scope="col">靴距</th><th scope="col">承重反馈</th><th scope="col">整程</th>
+        <th scope="col">最低承重</th><th scope="col">最低绳张力</th><th scope="col">峰值加加速度</th>
+        <th scope="col">承重恢复</th><th scope="col">横滚恢复</th><th scope="col">位置恢复</th>
+        <th scope="col">四绳恢复</th></tr></thead><tbody id="recoveryRows"></tbody>
+    </table></div>
+    <p class="note">从 30.558 秒撤除扰动算起，偏差需持续达标至 36.900 秒首次换向，且至少保持 0.5 秒。各项允许偏差为承重 0.5 个百分点、横滚 0.10°、位置 1 mm、每根绳张力 10 N。0 秒表示撤除时已达标且保持。恢复判定与整程验收分开计算。</p>
+  </section>`;
+}
+
+function drawRecovery() {
+  const material = Number($('#recoveryBed').value);
+  const pulse = Number($('#recoveryPulse').value || '4');
+  const rows = D.recovery[material][pulse];
+  const recovered = rows.filter(r => r.slice(4).every(t => t !== null)).length;
+  $('#recoverySummary').textContent = pulse
+    ? `四种设置中，${recovered} 种在首次换向前四项均恢复，${rows.filter(r => r[0]).length} 种通过整程验收。`
+    : '无扰动基准与自身比较，恢复时间不适用。';
+  $('#recoveryRows').innerHTML = rows.map(([pass,share,tension,jerk,...times],i) =>
+    `<tr><th scope="row">${i % 2 ? '2.2' : '1.8'} m</th><td>${i < 2 ? '开' : '关'}</td>
+      <td>${pass ? '通过' : '未通过'}</td><td>${share.toFixed(3)}%</td><td>${tension.toFixed(2)} N</td>
+      <td>${jerk.toFixed(3)} m/s³</td>${times.map(t =>
+        `<td>${!pulse ? '—' : t === null ? '未恢复' : t.toFixed(3)}</td>`).join('')}</tr>`).join('');
+}
+
 function swathPanel() {
   return `<section class="panel">
     <div class="row"><h2>作业后，滑靴压痕和刮板残沟各有多深？</h2>
@@ -401,10 +440,15 @@ function flotation() {
     <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
     ${link('#progress','查看承载模型与合成数据拟合记录')}</section>
     ${D.routeTiming ? routeTimingPanel() : ''}
+    ${D.recovery ? recoveryPanel() : ''}
     ${D.swaths ? swathPanel() : ''}
     ${D.landings ? landingPanel() : ''}
     ${D.bladeEntry ? entryPanel() : ''}
     ${D.supportBands ? supportBands() : ''}`;
+  if (D.recovery) {
+    $('#recoveryBed').onchange = $('#recoveryPulse').onchange = drawRecovery;
+    drawRecovery();
+  }
   if (D.swaths) {
     $('#swathBed').onchange = drawSwaths;
     drawSwaths();

@@ -910,6 +910,60 @@ if surface_file.is_file():
                           round(numbers["cut_10mm_m2"], 2), *[round(1000 * v, 2) for v in depths]])
         surfaces.append(group)
     data["swaths"] = surfaces
+
+# Matched recovery diagnostics. Null means no sustained return by the first turn.
+recovery_file = study / "recovery.csv"
+if recovery_file.is_file():
+    if "routeTiming" not in data:
+        raise ValueError("Missing route comparison")
+    with recovery_file.open(encoding="utf-8-sig") as f:
+        trials = list(csv.DictReader(f))
+    lookup = {r["id"]: r for r in trials}
+    if len(trials) != 108 or len(lookup) != 108:
+        raise ValueError("Incomplete disturbance comparison")
+    bed_fields = "p50_Pa exponent friction shear_m blade_ref_N blade_memory_m edge_N_m damping_Pas_m".split()
+    materials = {"center14": (1200, 1.2, .2, .025, 250, .06, 0, 3200),
+                 "center14_c110": (850, 1.35, .3, .015, 320, .095, 75, 2200),
+                 "center14_c175": (1550, 1.05, .3, .015, 320, .095, 75, 4200)}
+    fixed = dict(share=.75, origin_x_m=18, origin_y_m=16, anchor_m=6.5, transfer_s=14,
+                 speed_m_s=.2, lane_width_m=.5, lane_shift_m=0, blade_drop_m=.03,
+                 cut_fraction=.45, cell_m=.05, dt_s=.001, contact_split=.28,
+                 onset_s=23.72, release_s=30.558, first_turn_s=36.9, commanded_distance_m=6)
+    recovery = []
+    for material, params in materials.items():
+        grid = []
+        for pulse in ("quiet", "roll75", "roll200", "roll300", "roll450", "roll600", "snag2", "snag5", "release"):
+            kind = pulse.rstrip("0123456789")
+            scenario = "cycle_center_slow" + ("" if kind == "quiet" else "_" + kind) + "_cut"
+            values = {**fixed, **dict(zip(bed_fields, params, strict=True))}
+            if kind == "roll":
+                values["disturbance_Nm"] = int(pulse[4:])
+            if kind == "snag":
+                values["snag_factor"] = int(pulse[4:])
+            rows = []
+            for gauge, feedback in ((18, 1), (22, 1), (18, 0), (22, 0)):
+                r = lookup[f"{material}_g{gauge}_fb{feedback}_{pulse}"]
+                values["shoe_y_m"] = gauge / 20
+                if (r["layout"] != "C4W" or r["scenario"] != scenario or r["feedback"] != str(bool(feedback))
+                        or any(r[k] != "True" for k in ("completed", "hanging", "staged"))
+                        or any(finite(float(r[k])) != v for k, v in values.items())
+                        or r["events"] is None or r["passed"] != str(not r["events"])):
+                    raise ValueError("Unexpected recovery conditions or outcome")
+                times = []
+                for channel in ("share", "roll_deg", "position_m", "tensions_N"):
+                    value = r[f"settle_{channel}_s"]
+                    seconds = None if value == "" else finite(float(value))
+                    if seconds is not None and not 0 <= seconds <= 5.8420001:
+                        raise ValueError("Invalid settling interval")
+                    times.append(None if seconds is None else round(seconds, 3))
+                if (None in times) != (r["settle_s"] == ""):
+                    raise ValueError("Inconsistent recovery channels")
+                rows.append([int(r["passed"] == "True"), round(100 * finite(float(r["min_share"])), 3),
+                             round(finite(float(r["min_tension_N"])), 2),
+                             round(finite(float(r["max_jerk_m_s3"])), 3), *times])
+            grid.append(rows)
+        recovery.append(grid)
+    data["recovery"] = recovery
 check_public(data)
 for rows in files.values():
     check_public(rows)
