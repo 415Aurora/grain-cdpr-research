@@ -240,7 +240,7 @@ function attitude() {
       <option value="soft">渐卸载</option><option value="sudden">突卸载</option></select></label></div>
     <p>四绳平台从静止开始，卸除并恢复 550 N 阻力。每组在 102 个端点分别冷启动，按 0.5 ms 步长模拟电机和卷筒响应。下表列出各项通过的端点数，最后一列要求同一端点同时通过三项。</p>
     ${table(['控制方式','卸载时长','支撑上限 N·m','观测延迟 ms','载荷迟到 ms','噪声倍率','姿态试验','驱动检查','张力变化率','联合通过'], 'driveRows')}
-    <p class="note">MPC 为模型预测控制。控制方式后的数值是调力目标的斜率上限，单位为 N/s。实际张力变化率单独按 1,000 N/s 检查。端点结果不代表行进中的整程表现。</p>
+    <p class="note">MPC 为模型预测控制。趋势 MPC 根据观测估计载荷变化，计划换载则预先知道载荷时序。控制方式后的数值是调力目标的斜率上限，单位为 N/s。实际张力变化率单独按 1,000 N/s 检查。端点结果不代表行进中的整程表现。</p>
     </section>` : '';
   $('#result').innerHTML = motionPanel + forwardPanel + `<section class="panel section">
     <div class="row"><h2>绳索能否独立保持姿态？</h2>
@@ -264,7 +264,7 @@ function attitude() {
   filter.onchange = draw;
   draw();
   if (D.forward) {
-    const methods = { scheduled: '计划换载', mpc: '原始 MPC', reactive: '速率 MPC', driven: '卷筒 MPC' };
+    const methods = { scheduled: '计划换载', mpc: '原始 MPC', reactive: '速率 MPC', driven: '卷筒 MPC', slope: '趋势 MPC' };
     const kind = $('#stopKind');
     const renderStops = () => {
       $('#driveRows').innerHTML = D.forward

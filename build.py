@@ -484,8 +484,8 @@ if (source / "attitude").is_dir():
         # One count per static endpoint. Do not pool smaller-step reruns with baseline trials.
         forward = []
         stations = {(i, end) for i in range(1, 52) for end in ("start_m", "end_m")}
-        for name in ("scheduled delayed smooth smoothDelay smoothNoise short "
-                     "mpc reactive4 reactive8 driven4 driven8").split():
+        for name in ("scheduled delayed smooth smoothDelay smoothNoise short trendClear trend trend10 "
+                     "mpc reactive4 reactive8 driven4 driven8 trendShock").split():
             experiment = read("attitude/forward/" + name)
             runs = experiment["runs"]
             params = experiment["inputs"]["parameters"] | experiment["edits"]
