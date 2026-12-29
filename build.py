@@ -359,6 +359,26 @@ if (source / "dynamics.json").is_file():
     expected = {(key, "retimed") for key in designs}
     expected.update((k, m) for k in cfg["guarded"] for m in ("guarded", "stress"))
     expected.update((k, m) for k in cfg["focus"] for m in ("tracked", "rapid", "half_step"))
+    screens = dyn.get("guard_screens", [])
+    if screens:
+        if len(screens) != len(cfg["guarded"]) or {g["case_id"] for g in screens} != set(cfg["guarded"]):
+            raise ValueError("Incomplete per-cable screening")
+        expected.update((k, m) for k in cfg["guarded"] for m in ("lighter", "heavier"))
+        expected.update((k, "standard_jerk") for k in cfg["focus"])
+        for g in screens:
+            if g["selected"] is not (g["infeasible_endpoints"] == 0) or not 0 <= g["infeasible_endpoints"] <= g["endpoint_checks"]:
+                raise ValueError("Inconsistent endpoint screening")
+            if g["selected"]:
+                expected.update((g["case_id"], m) for m in ("adaptive", "adaptive_low", "adaptive_high", "adaptive_half"))
+
+    def prefix_fraction(record):
+        value = finite(record["prefix_fraction"])
+        if not 0 <= value <= finite(record["qualified_fraction"]) + 1e-9 or (
+            record["route_fraction"] is not None and abs(value - record["route_fraction"]) > 1e-9
+        ):
+            raise ValueError("Invalid uninterrupted coverage")
+        return value
+
     trials = []
     for run in dyn["runs"] + dyn["convergence"]:
         key, profile, method = run["case_id"], run["profile"], run["method"]
@@ -388,13 +408,20 @@ if (source / "dynamics.json").is_file():
                 or (fraction is not None and (fraction != route or count != total))
             ):
                 raise ValueError("Invalid tilt sensitivity result")
-            scan.append([count, fraction])
+            scan.append([count, fraction, prefix_fraction(entry)])
+        extra = {}
+        if screens:
+            extra = dict(command=finite(run["command_N"]),
+                         jerk=finite(summary["peaks"]["platform_jerk_m_s3"]),
+                         jerkFraction=finite(timing["jerk_fraction"]),
+                         extraGuard=finite(summary["peaks"].get("load_margin_N", 0)))
         trials.append(dict(
             name=key, profile=profile, method=method, load=finite(run["load_N"]),
-            total=total, passed=passed, route=route, scan=scan,
+            total=total, passed=passed, route=route, scan=scan, prefix=prefix_fraction(cov),
             seconds=finite(summary["duration_s"]), tilt=finite(summary["peaks"]["tilt_Nm"]),
             ramp=finite(timing["ramp_s"]), guard=finite(timing["tension_guard_N"]),
             inset=finite(timing["inset_m"]) * 1000,
+            **extra,
         ))
     if expected:
         raise ValueError("Missing dynamics cases")

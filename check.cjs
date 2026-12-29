@@ -83,11 +83,22 @@ if (d.dynamics) {
   assert.equal(new Set(trials.map(r => r.name + ':' + r.profile)).size, trials.length);
   for (const r of trials) {
     assert(d.design.some(([layout, mode]) => r.name === layout + '-' + mode));
-    assert(['guarded', 'tracked', 'rapid', 'stress', 'retimed', 'half_step'].includes(r.profile));
+    assert(['guarded', 'tracked', 'rapid', 'stress', 'retimed', 'half_step', 'standard_jerk',
+      'lighter', 'heavier', 'adaptive', 'adaptive_low', 'adaptive_high', 'adaptive_half'].includes(r.profile));
+    if ('command' in r) {
+      assert(r.command > 0 && r.jerk >= 0 && r.jerkFraction > 0 && r.jerkFraction <= 1);
+      assert(Number.isFinite(r.extraGuard) && r.extraGuard >= 0);
+      if (r.profile.startsWith('adaptive')) assert(r.extraGuard > 0 && r.method === 'forward');
+      if (['heavier', 'adaptive_high', 'adaptive_half'].includes(r.profile)) assert(r.load > r.command);
+      if (['lighter', 'adaptive_low'].includes(r.profile)) assert(r.load < r.command);
+      if (r.profile === 'stress') assert(Math.abs(r.load - r.command) < 1e-6);
+    }
+    assert(r.prefix >= 0 && r.prefix <= 1 && (r.route === null || Math.abs(r.prefix - r.route) < 1e-9));
     assert(r.load > 0 && r.seconds > 0 && r.tilt >= 0 && r.guard >= 0 && r.inset >= 0 && r.ramp > 0);
     assert(r.route === null || (r.passed === r.total && r.route > 0 && r.route <= 1));
     assert.equal(r.scan.length, levels.length);
-    r.scan.forEach(([n, area], i) => {
+    r.scan.forEach(([n, area, prefix], i) => {
+      assert(prefix >= 0 && prefix <= r.prefix + 1e-9 && (area === null || Math.abs(prefix - area) < 1e-9));
       assert(n <= r.passed && (area === null || (area === r.route && n === r.total)));
       if (i) {
         assert(n >= r.scan[i - 1][0]);

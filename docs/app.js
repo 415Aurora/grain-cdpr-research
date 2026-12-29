@@ -209,39 +209,49 @@ function experiments(id) {
 function dynamics() {
   const { levels, trials } = D.dynamics;
   const modes = {
-    guarded: '内缩路径并预留张力',
-    stress: '提高阻力',
+    guarded: '统一预留 · 名义阻力',
+    lighter: '统一预留 · 阻力减小',
+    heavier: '统一预留 · 阻力增大',
+    adaptive: '分绳预留 · 名义阻力',
+    adaptive_low: '分绳预留 · 阻力减小',
+    adaptive_high: '分绳预留 · 阻力增大',
+    stress: '按增大后的阻力重算指令',
+    standard_jerk: '未预留加加速度裕量',
     tracked: '原路径闭环跟踪',
     rapid: '快速换载',
     retimed: '重定时逆动力学',
-    half_step: '积分步长减半',
+    half_step: '统一预留 · 步长减半',
+    adaptive_half: '分绳预留 · 增阻后步长减半',
   };
   $('#result').innerHTML = `<section class="panel">
     <div class="row"><h2>整仓动力学复核</h2><span class="tag warm">固定姿态 · 离线仿真</span></div>
-    <p>先选择试验，再查看不同倾覆力矩上限下能通过多少作业段。上限只用于筛选已有结果，平台姿态仍由理想外部约束保持。</p>
+    <p>比较同一套指令在不同阻力下的表现。统一预留给每根绳相同的张力余量，分绳预留再按等效刚度逐绳增加余量。分绳试验只包含通过端点筛选的方案。倾覆力矩上限用于筛选已有结果，平台仍由理想外部约束保持水平。</p>
     <div class="row">
       <label>试验<select id="trialMode">${Object.entries(modes).filter(([key]) => trials.some(r => r.profile === key)).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
       <label>倾覆力矩上限<select id="tiltLimit"><option value="-1">不限</option>${levels.map((n, i) => `<option value="${i}">${n} N·m</option>`).join('')}</select></label>
     </div>
     <p id="trialStats" aria-live="polite"></p>
     <div style="overflow:auto" tabindex="0"><table style="width:100%;text-align:right;white-space:nowrap;line-height:2.4;border-spacing:12px 0">
-      <thead><tr><th style="text-align:left">方案</th><th>合格段</th><th>整程覆盖率</th><th>方法</th><th>阻力 N</th><th>倾覆峰值 N·m</th><th>用时 min</th><th>内缩 mm</th><th>预留张力 N</th><th>换载设定 s</th></tr></thead>
+      <thead><tr><th style="text-align:left">方案</th><th>合格段</th><th>整程覆盖率</th><th>连续前缀覆盖率</th><th>方法</th><th>指令阻力 N</th><th>仿真阻力 N</th><th>用时 min</th><th>倾覆峰值 N·m</th><th>加加速度峰值 m/s³</th><th>参考限值比例</th><th>内缩 mm</th><th>基础预留 N</th><th>最大追加预留 N</th><th>换载设定 s</th></tr></thead>
       <tbody id="trialRows"></tbody></table></div>
-    <p class="note">整程覆盖率按合格全程的规划扫掠并集面积除以 1,296 m² 计算。作业段与相邻换载均合格才计入合格段数，任一环节失败则不报整程覆盖率。逆动力学只检查参考运动，正向仿真还模拟卷扬机跟踪。参考运动无解时仅列逆动力学结果，峰值仅统计可解样本。倾覆峰值取自原算例，不含偏航力矩。</p>
+    <p class="note">整程覆盖率按合格全程的规划扫掠并集面积除以 1,296 m² 计算。连续前缀只统计从起点到首次失败前的完整合格作业带。作业段与相邻换载均合格才计入合格段数，转场失败也会导致整程未通过。</p>
+    <p class="note">指令阻力用于生成轨迹，仿真阻力是模型实际施加的假设载荷。逆动力学只检查参考运动，正向仿真还模拟卷扬机跟踪。参考运动无解时仅列逆动力学结果，峰值仅统计可解样本。参考限值比例用于重定时，正向加加速度仍按 1 m/s³ 检查。倾覆峰值不含偏航力矩。</p>
     ${link('#progress', '查看换载与姿态释放试验记录')}</section>`;
   function drawTrials() {
     const limit = Number($('#tiltLimit').value);
     const results = trials.filter(r => r.profile === $('#trialMode').value).map(r => {
-      const [count, fraction] = limit < 0 ? [r.passed, r.route] : r.scan[limit];
-      return { ...r, count, fraction };
+      const [count, fraction, prefix] = limit < 0 ? [r.passed, r.route, r.prefix] : r.scan[limit];
+      return { ...r, count, fraction, prefix };
     }).sort((a, b) => (b.fraction ?? -1) - (a.fraction ?? -1));
     const ok = results.filter(r => r.fraction !== null);
     $('#trialStats').textContent = `${results.length} 套方案中，${ok.length} 套通过整程检查。` +
       (ok.length ? `最高整程覆盖率为 ${pct(ok[0].fraction)}。` : '请查看各方案的合格段数。');
     $('#trialRows').innerHTML = results.map(r => `<tr><td style="text-align:left">${escapeText(r.name)}</td>
       <td>${r.count} / ${r.total}</td><td>${r.fraction === null ? '<span class="tag warm">未通过</span>' : '<b>' + pct(r.fraction) + '</b>'}</td>
-      <td>${r.method === 'forward' ? '正向' : '逆动力学'}</td><td>${r.load}</td><td>${fmt(r.tilt, 2)}</td>
-      <td>${fmt(r.seconds / 60, 2)}</td><td>${fmt(r.inset, 1)}</td><td>${r.guard}</td><td>${r.ramp}</td></tr>`).join('');
+      <td>${r.prefix == null ? '—' : pct(r.prefix)}</td><td>${r.method === 'forward' ? '正向' : '逆动力学'}</td>
+      <td>${r.command ?? '—'}</td><td>${fmt(r.load)}</td><td>${fmt(r.seconds / 60, 2)}</td><td>${fmt(r.tilt, 2)}</td>
+      <td>${r.jerk == null ? '—' : fmt(r.jerk, 3)}</td><td>${r.jerkFraction == null ? '—' : pct(r.jerkFraction)}</td>
+      <td>${fmt(r.inset, 1)}</td><td>${r.guard}</td><td>${r.extraGuard == null ? '—' : fmt(r.extraGuard, 2)}</td><td>${r.ramp}</td></tr>`).join('');
   }
   $('#trialMode').onchange = $('#tiltLimit').onchange = drawTrials;
   drawTrials();
