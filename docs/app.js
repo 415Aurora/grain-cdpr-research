@@ -86,6 +86,7 @@ function home() {
      ? [['05', '布置优化', '比较锚点与作业参数变化后的全仓覆盖率、用时和张力余量。', '#design']]
      : []),
    ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
+   ...(D.attitude ? [['07', '姿态稳定', '筛选四、六、八绳布置，比较静力余量和停刮仿真结果。', '#attitude']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -188,6 +189,7 @@ function model() {
 const routes = ['experiments', 'workspace', 'timing', 'replay'];
 if (D.design) routes.push('design');
 if (D.dynamics) routes.push('dynamics');
+if (D.attitude) routes.push('attitude');
 function experiments(id) {
   const stamp = D.sources?.[id];
   main.innerHTML =
@@ -199,12 +201,52 @@ function experiments(id) {
         : '历史回放 · 录制版本见下方',
     ) +
     tabs(
-      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核'].slice(0, routes.length),
+      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核', '姿态稳定'].slice(0, routes.length),
       routes.indexOf(id),
       'route',
     ) +
     '<div id="result" class="section"></div>';
-  [planning, workspace, timing, replay, design, dynamics][routes.indexOf(id)]();
+  [planning, workspace, timing, replay, design, dynamics, attitude][routes.indexOf(id)]();
+}
+function attitude() {
+  const { layouts, groups } = D.attitude;
+  const names = {
+    mechanisms: '支撑与控制方式', topology: '绳索布置', mass: '质心偏移', compliance: '支撑刚度与阻尼',
+    disturbances: '载荷扰动', capacity: '支撑力矩上限', latency: '控制延迟', slew: '调节速率',
+    convergence: '积分步长', sensors: '传感噪声', fallback: '控制回退', cable_delay: '绳索控制延迟',
+    amplitude: '扰动幅值', route_stops: '端点扰动', planned: '计划停刮示例',
+    planned_stops: '计划停刮', matched_mpc: '同条件模型预测控制',
+  };
+  const table = (heads, body) => `<div style="overflow:auto" tabindex="0">
+    <table style="width:100%;text-align:right;white-space:nowrap;line-height:2.2;border-spacing:12px 0">
+    <thead><tr>${heads.map(h => '<th scope="col">' + h + '</th>').join('')}</tr></thead>
+    <tbody id="${body}"></tbody></table></div>`;
+  $('#result').innerHTML = `<section class="panel">
+    <div class="row"><h2>绳索能否独立保持姿态？</h2>
+    <label>绳数 <select id="cableCount"><option value="">全部</option>${[4,6,8].map(n =>
+      '<option value="' + n + '">' + n + ' 绳</option>').join('')}</select></label></div>
+    <p>平台在 2 m 高处保持水平。按 1 m 间距检查 1,369 个位置，对每个位置分别施加零载荷和沿两条水平轴正负方向的 500 N 载荷。五种工况都可由绳索独立平衡才计入平衡点。</p>
+    ${table(['布置','平衡点','其中余量 ≥ 50 N·m','局部投影占全仓','完整作业道数','完整转场数'], 'poseRows')}
+    <p class="note">原路线包含 51 道作业和 50 段转场，采样间距不超过 5 cm。完整作业道需在 450、500、550 N 下均静平衡，转场按空载检查。局部投影另要求可完全卸载且有 50 N·m 全方向余量。零散区间不代表可连续作业的覆盖率。</p>
+    </section><section class="panel section">
+    <div class="row"><h2>停刮与扰动试验</h2><span class="tag warm">MuJoCo 仿真</span></div>
+    <p>各组包含不同控制方式和扰动条件，部分使用理想力矩支撑。按各自试验条件统计，恢复后仍保留过程中的越限记录。下表涵盖全部布置，不随上方绳数选择变化。</p>
+    ${table(['试验组','通过','未通过','总数','组内通过率'], 'poseTests')}
+    <p class="note">单组通过率受试验取样影响，不能用于推算设备可靠性。静力扫描和短时仿真均未验证实机安全性。</p>
+    ${link('#progress','查看仓角卸载、双引擎复核和预张力筛选')}</section>`;
+  const filter = $('#cableCount');
+  const draw = () => {
+    $('#poseRows').innerHTML = layouts.filter(([id]) => id.startsWith('C' + filter.value))
+      .map(([id, n, reserve, area, work, travel]) => `<tr><th scope="row">${escapeText(id)}</th><td>${n}</td>
+        <td><b>${reserve}</b></td><td>${pct(area)}</td><td>${work}</td><td>${travel}</td></tr>`).join('');
+  };
+  filter.onchange = draw;
+  draw();
+  $('#poseTests').innerHTML = Object.entries(names).map(([key, label]) => {
+    const [ok, n] = groups[key];
+    return `<tr><th scope="row">${label}</th><td>${ok}</td><td>${n - ok}</td><td>${n}</td>
+      <td><meter min="0" max="${n}" value="${ok}" aria-label="${label}通过数"></meter> ${pct(ok/n)}</td></tr>`;
+  }).join('');
 }
 function dynamics() {
   const { levels, trials } = D.dynamics;
@@ -420,7 +462,7 @@ function progress() {
  ${Object.entries(D.sources || {})
    .map(
      ([name, s]) =>
-       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化', dynamics: '动力学复核' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
+       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化', dynamics: '动力学复核', attitude: '姿态稳定' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
    )
    .join('')}
  <p class="note">测试记录 ${(D.testTime || D.checked).replace('T', ' ')}（本机时间）<br>共 ${tests.tests} 项，失败 ${tests.failures} 项，错误 ${tests.errors} 项，跳过 ${tests.skipped} 项。测试独立统计，不代表各组实验都在这轮测试中运行。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>

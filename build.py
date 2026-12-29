@@ -427,6 +427,59 @@ if (source / "dynamics.json").is_file():
         raise ValueError("Missing dynamics cases")
     data["sources"]["dynamics"] = stamp(dyn)
     data["dynamics"] = dict(levels=levels, trials=trials)
+if (source / "attitude").is_dir():
+    study = read("attitude/results")
+    authority = read("attitude/authority")
+    routes = read("attitude/attitude_routes")
+    layouts = "C4 C4R C6X C6Y C6S C8 C8P C8L C8S C8M".split()
+    scan = dict(step_m=1, z_m=2, torque_reserve_Nm=50, support_Nm=700,
+                blade_cases_N=[[0, 0, 0], [500, 0, 0], [-500, 0, 0], [0, 500, 0], [0, -500, 0]])
+    if (not data.get("dynamics") or study["id"] != "attitude-1"
+            or study["engine"] != "mujoco" or set(study["layouts"]) != set(layouts)
+            or any(a[k] != study[k] for a in (routes, authority)
+                   for k in ("id", "config_sha256", "inputs", "layouts"))
+            or study["inputs"]["scan"] != scan or routes["scan"] != scan
+            or routes["loads_N"] != [450, 500, 550, 0] or routes["step_m"] != 0.05
+            or routes["route"]["plan"] != "sector700"
+            or routes["route"]["source_sha256"] != hashlib.sha256((source / "support_routes.json").read_bytes()).hexdigest()
+            or routes["csv_sha256"] != hashlib.sha256((source / "attitude/attitude_routes.csv").read_bytes()).hexdigest()):
+        raise ValueError("Unmatched attitude data or changed study conditions")
+    grids = {g["layout"]: g for g in authority["grids"]}
+    if len(authority["grids"]) != len(layouts) or set(grids) != set(layouts):
+        raise ValueError("Missing attitude layout")
+    comparison = []
+    for name in layouts:
+        g = grids[name]
+        c = g["counts"]
+        r = routes["results"][name]
+        samples = r["work"]["summaries"] + r["travel"]["summaries"]
+        by_kind = {s["scenario"]: s for s in samples}
+        if (g["scan"] != scan or c["total"] != 1369 or c["unresolved"]
+                or len(g["class"]) != 1369 or c["balanced"] != sum(i >= 3 for i in g["class"])
+                or c["reserved"] != g["class"].count(4)
+                or len(samples) != 7 or set(by_kind) != set("work_450 work_500 work_550 work_0 loaded with_unload travel_0".split())
+                or any(s["unresolved_samples"] or s["segments"] != (51 if s["kind"] == "work" else 50) for s in samples)):
+            raise ValueError("Incomplete static comparison")
+        comparison.append([name, c["balanced"], c["reserved"],
+                           round(by_kind["with_unload"]["reserve_floor_fraction"], 7),
+                           by_kind["loaded"]["wrench_segments"], by_kind["travel_0"]["wrench_segments"]])
+    groups = ("mechanisms planned topology mass compliance disturbances capacity latency slew "
+              "convergence sensors fallback cable_delay amplitude route_stops planned_stops matched_mpc").split()
+    totals = {key: [0, 0] for key in groups}
+    with (source / "attitude/results.csv").open(encoding="utf-8-sig") as f:
+        for entry, row in zip(study["runs"], csv.DictReader(f), strict=True):
+            key = entry["group"]
+            passed = entry["summary"]["passed"]
+            if (key not in totals or entry["layout"] not in layouts or type(passed) is not bool
+                    or str(passed) != row["passed"] or entry["summary"]["status"] != row["status"]
+                    or any(row[k] != entry[k] for k in ("group", "mode", "layout", "profile"))):
+                raise ValueError("Inconsistent attitude runs")
+            totals[key][0] += int(passed)
+            totals[key][1] += 1
+    if any(not n for _, n in totals.values()):
+        raise ValueError("Missing attitude trials")
+    data["sources"]["attitude"] = stamp(routes)
+    data["attitude"] = dict(layouts=comparison, groups=totals)
 check_public(data)
 for rows in files.values():
     check_public(rows)

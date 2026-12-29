@@ -107,4 +107,23 @@ if (d.dynamics) {
     });
   }
 }
+if (d.attitude) {
+  const { layouts, groups } = d.attitude;
+  assert(d.sources.attitude && d.dynamics);
+  assert.deepEqual(Object.keys(d.attitude).sort(), ['groups', 'layouts']);
+  assert.deepEqual(layouts.map(r => r[0]), 'C4 C4R C6X C6Y C6S C8 C8P C8L C8S C8M'.split(' '));
+  for (const r of layouts) {
+    assert.equal(r.length, 6);
+    const [, count, reserve, fraction, work, travel] = r;
+    assert([count, reserve, work, travel].every(n => Number.isInteger(n) && n >= 0));
+    assert(count <= 1369 && reserve <= count && work <= 51 && travel <= 50);
+    assert(Number.isFinite(fraction) && fraction >= 0 && fraction <= 1);
+  }
+  assert.deepEqual(Object.keys(groups).sort(), ('mechanisms planned topology mass compliance disturbances ' +
+    'capacity latency slew convergence sensors fallback cable_delay amplitude route_stops planned_stops matched_mpc').split(' ').sort());
+  for (const pair of Object.values(groups)) {
+    assert(pair.length === 2 && pair.every(Number.isInteger));
+    assert(pair[1] > 0 && pair[0] >= 0 && pair[0] <= pair[1]);
+  }
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

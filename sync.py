@@ -119,6 +119,9 @@ def prepare(project, manifest, title, note):
     with tempfile.TemporaryDirectory(prefix="cdpr-preview-") as tmp:
         stage = Path(tmp)
         subprocess.run([sys.executable, ROOT / "build.py", project, "--out", stage], check=True)
+        if (DOCS / "data.js").exists() and '"attitude":' in (DOCS / "data.js").read_text("utf-8"):
+            if '"attitude":' not in (stage / "data.js").read_text("utf-8"):
+                raise ValueError("Missing attitude data. Preserve the verified study.")
         if (DOCS / "design.csv").exists() and not (stage / "design.csv").exists():
             raise ValueError("Missing optimization data. Preserve the last verified design.")
         if (DOCS / "data.js").exists() and '"dynamics":' in (DOCS / "data.js").read_text("utf-8"):
