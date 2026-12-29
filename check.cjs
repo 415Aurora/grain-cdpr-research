@@ -230,4 +230,15 @@ if (d.supportBands) {
     }
   }
 }
+if (d.landings) {
+  assert(d.flotation && d.landings.length === 3);
+  for (const group of d.landings) {
+    assert.equal(group.length, 35);
+    group.forEach(([y, distance, ...flags], i) => {
+      assert.equal(y, 15 + Math.floor(i / 5));
+      assert.equal(distance, [1.8, 3, 4, 5, 6][i % 5]);
+      assert(flags.length === 4 && flags.every(n => n === 0 || n === 1));
+    });
+  }
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

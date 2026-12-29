@@ -212,6 +212,44 @@ function experiments(id) {
     '<div id="result" class="section"></div>';
   [planning, workspace, timing, replay, design, dynamics, attitude, cable, flotation][routes.indexOf(id)]();
 }
+function landingPanel() {
+  const options = values => '<option value="">全部</option>' +
+    values.map(n => `<option value="${n}">${n} m</option>`).join('');
+  return `<section class="panel">
+    <div class="row"><h2>偏离仓中线时，怎样着床更稳？</h2>
+      <span class="tag warm">C4W · MuJoCo 往返仿真</span></div>
+    <p>从 X = 18 m 起步，沿正 X 方向作业后原路返回。水平释放从水平姿态静止起步，自然悬挂先求四绳平衡姿态，再从低侧接触粮面并逐步调平。</p>
+    <div class="row">
+      <label>路径 Y 坐标 <select id="landingY">${options([15,16,17,18,19,20,21])}</select></label>
+      <label>单程距离 <select id="landingD">${options([1.8,3,4,5,6])}</select></label>
+    </div>
+    <p id="landingSummary" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:620px;text-align:center;border-spacing:5px">
+      <caption>每格显示通过次数与试验次数</caption>
+      <thead><tr><th scope="col">起步与载荷转移时间</th>
+        <th scope="col">常规下伸<br>60 mm</th><th scope="col">浅刮不留沟<br>30 mm</th>
+        <th scope="col">全幅留沟<br>30 mm</th><th scope="col">保留支承带<br>30 mm</th>
+      </tr></thead><tbody id="landingRows"></tbody>
+    </table></div>
+    <p class="note">锚高 6.5 m，目标承重 75%，速度 0.2 米每秒。后三列均采用 1100 Pa 前馈、5 mm 修正限幅。两种留沟工况均按 45% 留沟比例计算，最后一列为左右滑靴各留 500 mm 支承带。通过判据覆盖着床、往返和停车，结果只代表所测直线路径。</p>
+  </section>`;
+}
+
+function drawLandings() {
+  const y = Number($('#landingY').value), distance = Number($('#landingD').value);
+  const labels = ['水平释放 · 4.5 s', '水平释放 · 9 s', '自然悬挂 · 9 s'];
+  const summary = [];
+  $('#landingRows').innerHTML = D.landings.map((group, i) => {
+    const rows = group.filter(r => (!y || r[0] === y) && (!distance || r[1] === distance));
+    const counts = [2,3,4,5].map(col => rows.reduce((sum,r) => sum + r[col], 0));
+    const passed = counts.reduce((sum,n) => sum + n, 0);
+    summary.push(`${labels[i]} 通过 ${passed} 次`);
+    return `<tr><th scope="row">${labels[i]}</th>${counts.map(n =>
+      `<td style="padding:8px 3px;background:rgba(32,145,104,${0.2 * n / rows.length})">${n} / ${rows.length}</td>`).join('')}</tr>`;
+  }).join('');
+  $('#landingSummary').textContent = summary.join('，') + '。';
+}
+
 function supportBands() {
   const shifts = [0, 25, 50, 75, 100, 125, 150];
   return `<section class="panel">
@@ -268,7 +306,12 @@ function flotation() {
     </table></div>
     <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
     ${link('#progress','查看承载模型与合成数据拟合记录')}</section>
+    ${D.landings ? landingPanel() : ''}
     ${D.supportBands ? supportBands() : ''}`;
+  if (D.landings) {
+    $('#landingY').onchange = $('#landingD').onchange = drawLandings;
+    drawLandings();
+  }
   if (D.supportBands) {
     $('#bedChoice').onchange = drawBands;
     drawBands();

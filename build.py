@@ -756,6 +756,46 @@ if shift_file.is_file():
             cells.append(flags)
         bands.append([width, cells])
     data["supportBands"] = bands
+
+# Each release method covers the same 7 paths, 5 lengths and 4 blade settings.
+# Store only pass indicators, ordered by Y, one-way distance and blade setting.
+starts = {"reach": 4.5, "slow": 9, "hanging": 9}
+study = source / "flotation/study"
+if any((study / (name + ".csv")).is_file() for name in starts):
+    if "flotation" not in data:
+        raise ValueError("Missing flotation grid")
+    methods = []
+    blade_cases = (("cycle75", "cycle", .06, 0), ("balanced", "cycle", .03, 0),
+                   ("work_cut", "cycle_cut", .03, 0), ("lane50", "cycle_cut", .03, .5))
+    for name, duration in starts.items():
+        with (study / (name + ".csv")).open(encoding="utf-8-sig") as f:
+            trials = list(csv.DictReader(f))
+        lookup = {r["id"]: r for r in trials}
+        if len(trials) != 140 or len(lookup) != 140:
+            raise ValueError("Incomplete landing study")
+        fixed = dict(share=.75, anchor_m=6.5, speed_m_s=.2, track_limit_m=.01, travel=1,
+                     transfer_s=duration, dt_s=.001, cell_m=.05, cut_fraction=.45,
+                     lane_shift_m=0, p50_Pa=1200, friction=.2, blade_ref_N=250)
+        outcomes = []
+        for y in range(15, 22):
+            for distance in (1.8, 3, 4, 5, 6):
+                flags = []
+                for key, mode, drop, width in blade_cases:
+                    r = lookup[f"{key}_y{y}_d{distance}"]
+                    values = dict(fixed, origin_x_m=18 + distance / 2, origin_y_m=y,
+                                  commanded_distance_m=distance, blade_drop_m=drop, lane_width_m=width)
+                    if key != "cycle75":
+                        values.update(nominal_pa=1100, trim_limit_m=.005)
+                    if (r["layout"] != "C4W" or r["scenario"] != mode
+                            or r.get("hanging", "False") != str(name == "hanging")
+                            or any(r[k] != "True" for k in ("completed", "staged", "feedback"))
+                            or any(finite(float(r[k])) != v for k, v in values.items())
+                            or r["events"] is None or r["passed"] != str(not r["events"])):
+                        raise ValueError("Unexpected landing study parameters or outcome")
+                    flags.append(int(r["passed"] == "True"))
+                outcomes.append([y, distance, *flags])
+        methods.append(outcomes)
+    data["landings"] = methods
 check_public(data)
 for rows in files.values():
     check_public(rows)
