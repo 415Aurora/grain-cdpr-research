@@ -250,4 +250,16 @@ if (d.bladeEntry) {
     assert(flags.length === 5 && flags.every(n => n === 0 || n === 1));
   });
 }
+if (d.routeTiming) {
+  assert(d.flotation && d.routeTiming.length === 4);
+  d.routeTiming.forEach((r,i) => {
+    assert(r.length === 7 && r.every(Number.isFinite));
+    const [center, duration, count, share, tension, error, jerk] = r;
+    assert.equal(center, Math.floor(i / 2));
+    assert.equal(duration, i % 2 ? 14 : 9);
+    assert(Number.isInteger(count) && count >= 0 && count <= 64);
+    assert(share >= 0 && share <= 100 && tension >= 0 && error >= 0 && jerk >= 0);
+    if (count === 64) assert(share >= 70 && tension >= 150 && error <= 10 && jerk <= 1);
+  });
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

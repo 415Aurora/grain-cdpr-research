@@ -88,7 +88,7 @@ function home() {
    ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
    ...(D.attitude ? [['07', '姿态稳定', '筛选四、六、八绳布置，比较静力余量和停刮仿真结果。', '#attitude']] : []),
    ...(D.cable ? [['08', '纯绳作业', '在相同的往复路径上比较六绳和八绳平台的张力与回稳时间。', '#cable']] : []),
-   ...(D.flotation ? [['09', '粮面承载', '比较四种四绳布置的静力平衡范围，查看支承带宽度与错位对往返仿真的影响。', '#flotation']] : []),
+   ...(D.flotation ? [['09', '粮面承载', '比较四绳静力平衡范围、起步路径和载荷转移时间，查看支承带错位的影响。', '#flotation']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -212,6 +212,29 @@ function experiments(id) {
     '<div id="result" class="section"></div>';
   [planning, workspace, timing, replay, design, dynamics, attitude, cable, flotation][routes.indexOf(id)]();
 }
+function routeTimingPanel() {
+  const metric = (n, failed) => failed ? `<strong style="color:#a64020">${n} *</strong>` : n;
+  return `<section class="panel">
+    <div class="row"><h2>同样行走 12 m，路径与着床节奏如何影响结果？</h2>
+      <span class="tag warm">C4W · 64 组配对仿真</span></div>
+    <p>两条路径均从 X = 18 m、Y = 16 m 起步。单侧往返沿 X 从 18 到 24 m 再返回。中点起步先到 21 m，折返至 15 m，最后回到 18 m。两者的作业区间不同。</p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:700px;text-align:center;border-spacing:5px 10px">
+      <caption>每行使用相同的 64 组粮床和刮阻参数，各列极值可能来自不同样本</caption>
+      <thead><tr><th scope="col">路径</th><th scope="col">载荷转移</th><th scope="col">通过次数</th>
+      <th scope="col">最低承重</th><th scope="col">最低绳张力</th><th scope="col">最大误差</th>
+      <th scope="col">峰值加加速度</th></tr></thead>
+      <tbody>${D.routeTiming.map(([center, seconds, count, share, tension, error, jerk]) =>
+        `<tr><th scope="row">${center ? '中点起步' : '单侧往返'}</th><td>${seconds} s</td>
+        <td><b>${count} / 64</b></td><td>${metric(share.toFixed(2)+'%', share < 70)}</td>
+        <td>${metric(tension.toFixed(2)+' N', tension < 150)}</td>
+        <td>${metric(error.toFixed(2)+' mm', error > 10)}</td>
+        <td>${metric(jerk.toFixed(3)+' m/s³', jerk > 1)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <p class="note">星号标出未达标的数值。承重至少 70%，绳张力至少 150 N，跟踪误差不超过 10 mm，加加速度不超过 1 m/s³。转移时间从 9 秒改为 14 秒时，单侧接触时间占比上限也从 36% 改为 28%。</p>
+    <p class="note">目标承重 75%，刮板下伸 30 mm，每侧留 500 mm 支承带，假定留沟 45%。样本通过数不能代表实机可靠性。</p>
+  </section>`;
+}
+
 function landingPanel() {
   const options = values => '<option value="">全部</option>' +
     values.map(n => `<option value="${n}">${n} m</option>`).join('');
@@ -343,6 +366,7 @@ function flotation() {
     </table></div>
     <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
     ${link('#progress','查看承载模型与合成数据拟合记录')}</section>
+    ${D.routeTiming ? routeTimingPanel() : ''}
     ${D.landings ? landingPanel() : ''}
     ${D.bladeEntry ? entryPanel() : ''}
     ${D.supportBands ? supportBands() : ''}`;

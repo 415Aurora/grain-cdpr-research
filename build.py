@@ -830,6 +830,48 @@ if entry_file.is_file():
                     flags.append(int(r["passed"] == "True"))
                 entries.append([y, duration, cap, *flags])
     data["bladeEntry"] = entries
+
+# Public outputs contain group counts and extrema only. Pair the same 64
+# material samples across two path locations and two transfer schedules.
+strategy_file = study / "strategy.csv"
+if strategy_file.is_file():
+    if "flotation" not in data:
+        raise ValueError("Missing flotation context")
+    with strategy_file.open(encoding="utf-8-sig") as f:
+        trials = list(csv.DictReader(f))
+    lookup = {r["id"]: r for r in trials}
+    if len(trials) != 256 or len(lookup) != 256:
+        raise ValueError("Incomplete route and timing comparison")
+    fixed = dict(anchor_m=6.5, share=.75, speed_m_s=.2, origin_y_m=16, commanded_distance_m=6,
+                 travel=1, lane_width_m=.5, lane_shift_m=0, blade_drop_m=.03, approach_s=2,
+                 cut_fraction=.45, nominal_pa=1100, trim_limit_m=.005, blade_entry_N=100,
+                 track_limit_m=.01, min_bearing=.7, dt_s=.001, cell_m=.05)
+    factors = "p50_Pa exponent friction shear_m blade_ref_N blade_memory_m edge_N_m damping_Pas_m".split()
+    pairs = {}
+    comparison = []
+    for key, center, duration in (("traverse", False, 9), ("side14", False, 14),
+                                  ("center9", True, 9), ("center14", True, 14)):
+        group = []
+        for i in range(64):
+            r = lookup[f"{key}_{i:03d}"]
+            sample = tuple(finite(float(r[k])) for k in factors)
+            values = dict(fixed, origin_x_m=18 if center else 21, transfer_s=duration)
+            if (r["layout"] != "C4W" or r["scenario"] != ("cycle_center_cut" if center else "cycle_cut")
+                    or any(r[k] != "True" for k in ("completed", "hanging", "staged", "feedback", "blind"))
+                    or any(finite(float(r[k])) != v for k, v in values.items())
+                    or float(r["contact_split"] or .36) != (.28 if duration == 14 else .36)
+                    or r["events"] is None or r["passed"] != str(not r["events"])
+                    or pairs.setdefault(i, sample) != sample):
+                raise ValueError("Invalid or unmatched route comparison")
+            group.append(r)
+        def extreme(field, choose, scale=1):
+            return round(choose(finite(float(r[field])) for r in group) * scale, 3)
+        comparison.append([int(center), duration, sum(r["passed"] == "True" for r in group),
+                           extreme("min_share", min, 100), extreme("min_tension_N", min),
+                           extreme("tracking_m", max, 1000), extreme("max_jerk_m_s3", max)])
+    if len(set(pairs.values())) != 64:
+        raise ValueError("Duplicate material samples")
+    data["routeTiming"] = comparison
 check_public(data)
 for rows in files.values():
     check_public(rows)
