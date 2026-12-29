@@ -480,6 +480,61 @@ if (source / "attitude").is_dir():
         raise ValueError("Missing attitude trials")
     data["sources"]["attitude"] = stamp(routes)
     data["attitude"] = dict(layouts=comparison, groups=totals)
+    motion = source / "attitude/motion"
+    if motion.is_dir():
+        # Only complete runs with the same plan and command history are comparable.
+        models = (("paired", "pairs", 9), ("index", "runs", 12))
+        full = []
+        commands = set()
+        for manifest, table, count in models:
+            records = read("attitude/motion/" + manifest)
+            with (motion / (table + ".csv")).open(encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            if len(records) != count or len({row["id"] for row in rows}) != count:
+                raise ValueError("Incomplete motion study")
+            for record, row in zip(records, rows, strict=True):
+                key = row["id"]
+                if not re.fullmatch("[A-Za-z0-9]{1,20}", key) or key != record["id"]:
+                    raise ValueError("Mismatched motion archive")
+                archive = motion / (key + ".json.gz")
+                if (not args.release and archive.is_symlink()) or (
+                    hashlib.sha256(archive.read_bytes()).hexdigest() != record["file_sha256"]
+                ):
+                    raise ValueError("Unverified motion archive")
+                settings = record["parameters"]["settings"]
+                s = record["summary"]
+                if (record["study"] != "attitude-motion-1"
+                        or record["route_sha256"] != routes["route"]["route_sha256"]
+                        or settings["cap_Nm"] != 700 or record["assumptions"]["command_s"] != 0.0125
+                        or not s["complete"] or s["phases"] != 203 or s["work_passes"] != 51
+                        or s["status"] != row["status"] or s["status"] not in ("passed", "violated")
+                        or (s["status"] == "passed") != (s["failed_phases"] == 0 and not s["violations"])):
+                    raise ValueError("Review changed route or motion conditions")
+                commands.add(record["commands_sha256"])
+                paired = table == "pairs"
+                if paired and (float(row["limit_N"]) != 600 or settings["mode"] != "feedback"):
+                    raise ValueError("Changed paired support model")
+                model = "paired" if paired else settings["mode"]
+                lag = float(row["lag_s"]) if paired else record["assumptions"]["lag_s"]
+                measures = {}
+                for field in "load_N angle_deg step_s min_tension_N max_tension_N tilt_deg support_Nm".split():
+                    value = finite((settings if field in settings else s["peaks"])[field])
+                    if not math.isclose(float(row[field]), value, abs_tol=1e-9):
+                        raise ValueError("Motion peaks disagree")
+                    measures[field] = round(value, 6)
+                bounds = []
+                for width in ("3", "2.67", "2.66"):
+                    band = s["projected"][width]
+                    for bound in ("lower", "upper"):
+                        ratio = finite(band[bound + "_fraction"])
+                        if abs(finite(band[bound + "_m2"]) - 1296 * ratio) > 1e-6:
+                            raise ValueError("Invalid swept area")
+                        bounds.append(ratio)
+                full.append(dict(model=model, lagMs=lag * 1000, passed=s["status"] == "passed",
+                                 bounds=bounds, **measures))
+        if len(commands) != 1:
+            raise ValueError("Mixed motion commands")
+        data["motion"] = full
 check_public(data)
 for rows in files.values():
     check_public(rows)

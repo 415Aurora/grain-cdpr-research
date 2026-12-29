@@ -126,4 +126,26 @@ if (d.attitude) {
     assert(pair[1] > 0 && pair[0] >= 0 && pair[0] <= pair[1]);
   }
 }
+if (d.motion) {
+  assert(d.attitude && d.motion.length === 21);
+  const distinct = new Set();
+  for (const r of d.motion) {
+    assert.deepEqual(Object.keys(r).sort(), 'angle_deg bounds lagMs load_N max_tension_N min_tension_N model passed step_s support_Nm tilt_deg'.split(' '));
+    assert(['paired', 'passive', 'feedback'].includes(r.model));
+    assert([8, 25].includes(r.lagMs) && [450, 500, 550].includes(r.load_N));
+    assert([-2, 0, 2].includes(r.angle_deg) && [0.001, 0.0005, 0.00025].includes(r.step_s));
+    assert.equal(typeof r.passed, 'boolean');
+    assert([r.support_Nm, r.tilt_deg, r.min_tension_N, r.max_tension_N].every(x => Number.isFinite(x) && x >= 0));
+    assert(r.min_tension_N <= r.max_tension_N);
+    assert(r.bounds.length === 6 && r.bounds.every(x => Number.isFinite(x) && x >= 0 && x <= 1));
+    for (const i of [0, 2, 4]) {
+      assert(r.bounds[i] <= r.bounds[i + 1]);
+      if (i) assert(r.bounds[i] <= r.bounds[i - 2] && r.bounds[i + 1] <= r.bounds[i - 1]);
+    }
+    distinct.add([r.model, r.lagMs, r.load_N, r.angle_deg, r.step_s].join(':'));
+  }
+  assert.equal(distinct.size, d.motion.length);
+  assert.equal(d.motion.filter(r => r.model === 'paired').length, 9);
+  assert.equal(d.motion.filter(r => r.model === 'passive').length, 1);
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

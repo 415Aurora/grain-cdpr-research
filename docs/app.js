@@ -221,7 +221,20 @@ function attitude() {
     <table style="width:100%;text-align:right;white-space:nowrap;line-height:2.2;border-spacing:12px 0">
     <thead><tr>${heads.map(h => '<th scope="col">' + h + '</th>').join('')}</tr></thead>
     <tbody id="${body}"></tbody></table></div>`;
-  $('#result').innerHTML = `<section class="panel">
+  const motionPanel = D.motion ? `<section class="panel">
+    <div class="row"><h2>四绳平台整程仿真</h2><span class="tag warm">自由姿态 · 外部支承</span></div>
+    <p>沿同一条路线连续模拟 51 道作业、50 段转场和 102 次换载。名义阻力为 500 N，指令周期上限为 12.5 ms。比较实际阻力和支承方式对张力、倾角与刮板投影的影响。</p>
+    <div class="row"><label>支承方式 <select id="motionModel">
+      <option value="paired">六点推拉力</option><option value="feedback">反馈力矩</option>
+      <option value="passive">预载与弹簧阻尼</option><option value="">全部对照</option>
+    </select></label><label>有效刮幅 <select id="bladeWidth">
+      <option value="0">3.00 m</option><option value="2">2.67 m</option><option value="4">2.66 m</option>
+    </select></label></div>
+    <p id="motionStats" aria-live="polite"></p>
+    ${table(['支承','阻力 N','偏角 °','步长上限 ms','倾角峰值 °','单绳张力范围 N','支承峰值 N·m','投影占全仓','判定'], 'motionRows')}
+    <p class="note">六点模型以三对反向力作用于平台，单点限力 600 N，表中标注力响应滞后。各组均假设外部支承合力矩上限为 700 N·m。改变刮幅仅重算投影口径。通过表示本次仿真满足检查条件，尚未验证粮面接触、平整效果或实机性能。</p>
+    </section>` : '';
+  $('#result').innerHTML = motionPanel + `<section class="panel section">
     <div class="row"><h2>绳索能否独立保持姿态？</h2>
     <label>绳数 <select id="cableCount"><option value="">全部</option>${[4,6,8].map(n =>
       '<option value="' + n + '">' + n + ' 绳</option>').join('')}</select></label></div>
@@ -242,6 +255,27 @@ function attitude() {
   };
   filter.onchange = draw;
   draw();
+  if (D.motion) {
+    const model = $('#motionModel'), width = $('#bladeWidth');
+    const renderMotion = () => {
+      const list = D.motion.filter(r => !model.value || r.model === model.value);
+      const start = Number(width.value);
+      const ok = list.filter(r => r.passed);
+      const above = ok.filter(r => r.bounds[start] >= 0.8);
+      $('#motionStats').textContent = `共 ${list.length} 次整程仿真，${ok.length} 次通过，其中 ${above.length} 次投影下界达到全仓的 80%。`;
+      $('#motionRows').innerHTML = list.map(r => {
+        const name = { paired: '六点 · ' + r.lagMs + ' ms', feedback: '反馈力矩', passive: '预载与弹簧阻尼' }[r.model];
+        const lo = Math.floor(r.bounds[start] * 1e6) / 1e4;
+        const hi = Math.ceil(r.bounds[start + 1] * 1e6) / 1e4;
+        return `<tr><th scope="row">${name}</th><td>${r.load_N}</td><td>${r.angle_deg}</td>
+          <td>${r.step_s * 1000}</td><td>${fmt(r.tilt_deg, 4)}</td>
+          <td>${fmt(r.min_tension_N, 2)} – ${fmt(r.max_tension_N, 2)}</td><td>${fmt(r.support_Nm, 2)}</td>
+          <td>${fmt(lo, 4)}% – ${fmt(hi, 4)}%</td><td>${r.passed ? '通过' : '未通过'}</td></tr>`;
+      }).join('');
+    };
+    model.onchange = width.onchange = renderMotion;
+    renderMotion();
+  }
   $('#poseTests').innerHTML = Object.entries(names).map(([key, label]) => {
     const [ok, n] = groups[key];
     return `<tr><th scope="row">${label}</th><td>${ok}</td><td>${n - ok}</td><td>${n}</td>

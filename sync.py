@@ -119,6 +119,9 @@ def prepare(project, manifest, title, note):
     with tempfile.TemporaryDirectory(prefix="cdpr-preview-") as tmp:
         stage = Path(tmp)
         subprocess.run([sys.executable, ROOT / "build.py", project, "--out", stage], check=True)
+        if (DOCS / "data.js").exists() and '"motion":' in (DOCS / "data.js").read_text("utf-8"):
+            if '"motion":' not in (stage / "data.js").read_text("utf-8"):
+                raise ValueError("Missing full-route motion results")
         if (DOCS / "data.js").exists() and '"attitude":' in (DOCS / "data.js").read_text("utf-8"):
             if '"attitude":' not in (stage / "data.js").read_text("utf-8"):
                 raise ValueError("Missing attitude data. Preserve the verified study.")
