@@ -234,7 +234,15 @@ function attitude() {
     ${table(['支承','阻力 N','偏角 °','步长上限 ms','倾角峰值 °','单绳张力范围 N','支承峰值 N·m','投影占全仓','判定'], 'motionRows')}
     <p class="note">六点模型以三对反向力作用于平台，单点限力 600 N，表中标注力响应滞后。各组均假设外部支承合力矩上限为 700 N·m。改变刮幅仅重算投影口径。通过表示本次仿真满足检查条件，尚未验证粮面接触、平整效果或实机性能。</p>
     </section>` : '';
-  $('#result').innerHTML = motionPanel + `<section class="panel section">
+  const forwardPanel = D.forward ? `<section class="panel section">
+    <div class="row"><h2>静止端点的卷扬机闭环试验</h2>
+    <label>卸载方式 <select id="stopKind"><option value="all">全部</option>
+      <option value="soft">渐卸载</option><option value="sudden">突卸载</option></select></label></div>
+    <p>四绳平台从静止开始，卸除并恢复 550 N 阻力。每组在 102 个端点分别冷启动，按 0.5 ms 步长模拟电机和卷筒响应。下表列出各项通过的端点数，最后一列要求同一端点同时通过三项。</p>
+    ${table(['控制方式','卸载时长','支撑上限 N·m','观测延迟 ms','载荷迟到 ms','噪声倍率','姿态试验','驱动检查','张力变化率','联合通过'], 'driveRows')}
+    <p class="note">MPC 为模型预测控制。控制方式后的数值是调力目标的斜率上限，单位为 N/s。实际张力变化率单独按 1,000 N/s 检查。端点结果不代表行进中的整程表现。</p>
+    </section>` : '';
+  $('#result').innerHTML = motionPanel + forwardPanel + `<section class="panel section">
     <div class="row"><h2>绳索能否独立保持姿态？</h2>
     <label>绳数 <select id="cableCount"><option value="">全部</option>${[4,6,8].map(n =>
       '<option value="' + n + '">' + n + ' 绳</option>').join('')}</select></label></div>
@@ -255,6 +263,21 @@ function attitude() {
   };
   filter.onchange = draw;
   draw();
+  if (D.forward) {
+    const methods = { scheduled: '计划换载', mpc: '原始 MPC', reactive: '速率 MPC', driven: '卷筒 MPC' };
+    const kind = $('#stopKind');
+    const renderStops = () => {
+      $('#driveRows').innerHTML = D.forward
+        .filter(r => kind.value === 'all' || kind.value === (r.rampMs ? 'soft' : 'sudden'))
+        .map(r => `<tr><th scope="row">${methods[r.mode]} · ${fmt(r.trim)}</th>
+          <td>${r.rampMs ? r.rampMs / 1000 + ' s' : '突卸'}</td><td>${r.cap}</td>
+          <td>${r.delayMs}</td><td>${r.shiftMs}</td><td>${r.noise}</td>
+          <td>${r.pose_passed}</td><td>${r.drive_clear}</td><td>${r.slew_ok}</td>
+          <td><b>${r.passed} / 102</b></td></tr>`).join('');
+    };
+    kind.onchange = renderStops;
+    renderStops();
+  }
   if (D.motion) {
     const model = $('#motionModel'), width = $('#bladeWidth');
     const renderMotion = () => {

@@ -480,6 +480,46 @@ if (source / "attitude").is_dir():
         raise ValueError("Missing attitude trials")
     data["sources"]["attitude"] = stamp(routes)
     data["attitude"] = dict(layouts=comparison, groups=totals)
+    if (source / "attitude/forward").is_dir():
+        # One count per static endpoint. Do not pool smaller-step reruns with baseline trials.
+        forward = []
+        stations = {(i, end) for i in range(1, 52) for end in ("start_m", "end_m")}
+        for name in ("scheduled delayed smooth smoothDelay smoothNoise short "
+                     "mpc reactive4 reactive8 driven4 driven8").split():
+            experiment = read("attitude/forward/" + name)
+            runs = experiment["runs"]
+            params = experiment["inputs"]["parameters"] | experiment["edits"]
+            if (experiment["name"] != name or experiment["inputs"] != study["inputs"]
+                    or experiment["config_sha256"] != study["config_sha256"]
+                    or experiment["route_sha256"] != routes["route"]["route_sha256"]
+                    or len(runs) != 102 or {(r["case"]["work_no"], r["case"]["endpoint"])
+                                            for r in runs} != stations):
+                raise ValueError("Inconsistent forward-drive endpoint matrix")
+            with (source / ("attitude/forward/" + name + ".csv")).open(encoding="utf-8-sig") as f:
+                base = [row for row in csv.DictReader(f) if float(row["dt_s"]) == 0.0005]
+            counts = dict(pose_passed=0, drive_clear=0, slew_ok=0, passed=0)
+            for r, row in zip(runs, base, strict=True):
+                drive = r["forward"]
+                flags = dict(pose_passed=r["summary"]["passed"], drive_clear=not drive["flags"],
+                             slew_ok=drive["slew_ok"], passed=drive["passed"])
+                if (r["dt_s"] != 0.0005 or r["mode"] != experiment["mode"] or r["profile"] != experiment["profile"]
+                        or not math.isclose(math.hypot(*r["case"]["blade_N"]), 550)
+                        or drive["limits"]["tension_slew_N_s"] != 1000
+                        or not all(type(v) is bool for v in flags.values())
+                        or flags["passed"] != (flags["pose_passed"] and flags["drive_clear"] and flags["slew_ok"])
+                        or str(r["index"]) != row["index"] or str(flags["passed"]) != row["passed"]
+                        or str(flags["slew_ok"]) != row["slew_ok"]):
+                    raise ValueError("Forward-drive run mismatch")
+                for key in counts:
+                    counts[key] += flags[key]
+            if any(experiment["summary"][k] != v for k, v in counts.items()):
+                raise ValueError("Invalid forward-drive totals")
+            ramp = 0 if experiment["profile"] == "unload" else round(400 * (params["end_s"] - params["onset_s"]), 6)
+            forward.append(dict(mode=experiment["mode"], rampMs=ramp, cap=params["guide_limit_Nm"],
+                                trim=params["trim_slew_N_s"], noise=params["noise"],
+                                delayMs=params["delay_s"] * 1000, shiftMs=params.get("load_shift_s", 0) * 1000,
+                                **counts))
+        data["forward"] = forward
     motion = source / "attitude/motion"
     if motion.is_dir():
         # Only complete runs with the same plan and command history are comparable.

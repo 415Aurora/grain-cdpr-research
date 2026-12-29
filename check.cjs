@@ -148,4 +148,20 @@ if (d.motion) {
   assert.equal(d.motion.filter(r => r.model === 'paired').length, 9);
   assert.equal(d.motion.filter(r => r.model === 'passive').length, 1);
 }
+if (d.forward) {
+  assert(d.attitude && d.forward.length === 11);
+  const settings = new Set();
+  for (const r of d.forward) {
+    assert.deepEqual(Object.keys(r).sort(), 'cap delayMs drive_clear mode noise passed pose_passed rampMs shiftMs slew_ok trim'.split(' '));
+    assert(['scheduled', 'mpc', 'driven', 'reactive'].includes(r.mode));
+    assert([0, 600, 1000].includes(r.rampMs) && [700, 900].includes(r.cap));
+    assert([1000, 4000, 8000].includes(r.trim) && [0, 1].includes(r.noise));
+    assert([5, 10].includes(r.delayMs) && [0, 50].includes(r.shiftMs));
+    settings.add([r.mode, r.rampMs, r.cap, r.trim, r.delayMs, r.shiftMs, r.noise].join(':'));
+    const counts = [r.pose_passed, r.drive_clear, r.slew_ok];
+    assert([...counts, r.passed].every(n => Number.isInteger(n) && n >= 0 && n <= 102));
+    assert(r.passed <= Math.min(...counts) && r.passed >= counts.reduce((a, b) => a + b) - 204);
+  }
+  assert.equal(settings.size, d.forward.length);
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');
