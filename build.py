@@ -719,6 +719,43 @@ if (source / "flotation/envelope").is_dir():
         raise ValueError("Missing flotation scenarios")
     data["flotation"] = grid
     data["sources"]["flotation"] = stamp(envelope)
+
+# Export only the pass flags for three paired beds at each width and offset.
+shift_file = source / "flotation/study/shift.csv"
+if shift_file.is_file():
+    if "flotation" not in data:
+        raise ValueError("Missing flotation study context")
+    with shift_file.open(encoding="utf-8-sig") as f:
+        trials = list(csv.DictReader(f))
+    lookup = {r["id"]: r for r in trials}
+    if len(trials) != 126 or len(lookup) != 126:
+        raise ValueError("Expected 126 distinct support band trials")
+    required = dict(layout="C4W", scenario="cycle_cut", completed="True", blind="True",
+                    feedback="True", staged="True")
+    fixed = dict(share=.75, anchor_m=6.5, blade_drop_m=.03, nominal_pa=1100, trim_limit_m=.005,
+                 shoe_width_m=.4, shoe_y_m=.9, speed_m_s=.2, track_limit_m=.01,
+                 dt_s=.001, cell_m=.05, cut_fraction=.45, min_bearing=.7)
+    fields = "p50_Pa exponent damping_Pas_m friction shear_m blade_ref_N blade_memory_m edge_N_m".split()
+    beds = {"nominal": (1200, 1.2, 3200, .2, .025, 250, .06, 0),
+            "corner_106": (850, 1.35, 2200, .3, .015, 320, .035, 75),
+            "corner_175": (1550, 1.05, 4200, .3, .015, 320, .095, 75)}
+    bands = []
+    for width in range(350, 601, 50):
+        cells = []
+        for shift in range(0, 151, 25):
+            flags = []
+            for sample, params in beds.items():
+                r = lookup[f"{sample}_w{width}_s{shift}"]
+                values = dict(fixed, lane_width_m=width / 1000, lane_shift_m=shift / 1000)
+                values.update(zip(fields, params, strict=True))
+                if (any(r[k] != v for k, v in required.items())
+                        or any(finite(float(r[k])) != v for k, v in values.items())
+                        or r["events"] is None or r["passed"] != str(not r["events"])):
+                    raise ValueError("Unexpected support band conditions or result")
+                flags.append(int(r["passed"] == "True"))
+            cells.append(flags)
+        bands.append([width, cells])
+    data["supportBands"] = bands
 check_public(data)
 for rows in files.values():
     check_public(rows)

@@ -88,7 +88,7 @@ function home() {
    ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
    ...(D.attitude ? [['07', '姿态稳定', '筛选四、六、八绳布置，比较静力余量和停刮仿真结果。', '#attitude']] : []),
    ...(D.cable ? [['08', '纯绳作业', '在相同的往复路径上比较六绳和八绳平台的张力与回稳时间。', '#cable']] : []),
-   ...(D.flotation ? [['09', '粮面承载', '改变摩擦系数与刮板阻力，比较四种四绳布置的双向静力平衡点数。', '#flotation']] : []),
+   ...(D.flotation ? [['09', '粮面承载', '比较四种四绳布置的静力平衡范围，查看支承带宽度与错位对往返仿真的影响。', '#flotation']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -201,7 +201,7 @@ function experiments(id) {
       '02　/　Experiments',
       '实验数据',
       stamp
-        ? `v${stamp.version}　·　${stamp.utc.replace('T', ' ')} UTC　·　仿真结果`
+        ? `v${stamp.version}　·　${stamp.utc.replace('T', ' ')} UTC　·　${id === 'flotation' ? '静力网格生成时间' : '仿真结果'}`
         : id === 'cable' ? 'cable-only-1　·　无外部支承　·　MuJoCo 仿真' : '历史回放 · 录制版本见下方',
     ) +
     tabs(
@@ -212,6 +212,43 @@ function experiments(id) {
     '<div id="result" class="section"></div>';
   [planning, workspace, timing, replay, design, dynamics, attitude, cable, flotation][routes.indexOf(id)]();
 }
+function supportBands() {
+  const shifts = [0, 25, 50, 75, 100, 125, 150];
+  return `<section class="panel">
+    <div class="row"><h2>支承带宽度和错位如何影响往返作业？</h2>
+      <span class="tag warm">C4W · MuJoCo 往返仿真</span></div>
+    <p>3 m 刮板为左右滑靴各留一条不刮的支承带。单带越宽，有效刮宽越小。表头表示两条带相对滑靴同时横向偏移的距离。</p>
+    <label>粮床与刮阻参数 <select id="bedChoice">
+      <option value="all">三组汇总</option><option value="0">标称组 · 1200 Pa</option>
+      <option value="1">松软极值组 · 850 Pa</option><option value="2">密实极值组 · 1550 Pa</option>
+    </select></label>
+    <p id="bandSummary" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:640px;text-align:center;border-spacing:4px">
+      <caption>按单带宽度和横向错位对照仿真结果</caption>
+      <thead><tr><th scope="col">单带宽</th><th scope="col">有效刮宽</th>
+        ${shifts.map(s => `<th scope="col">${s} mm</th>`).join('')}</tr></thead>
+      <tbody id="bandRows"></tbody>
+    </table></div>
+    <p class="note">锚高 6.5 m，滑靴宽 400 mm，目标承重 75%，刮板下伸 30 mm，速度 0.2 米每秒。控制器按 1100 Pa 生成高度指令，卷扬修正限幅 5 mm。选项中的压强对应 50 mm 沉陷。三组同时改变多项参数，不能据此确定实机容许偏差。</p>
+    ${link('#progress','查看着床、留沟与参数复核记录')}</section>`;
+}
+
+function drawBands() {
+  const choice = $('#bedChoice').value || 'all';
+  const all = choice === 'all', perCell = all ? 3 : 1;
+  let passed = 0, total = 0;
+  $('#bandRows').innerHTML = D.supportBands.map(([width, cells]) =>
+    `<tr><th scope="row">${width} mm</th><td>${(3 - width / 500).toFixed(2)} m</td>${cells.map(flags => {
+      const n = all ? flags.reduce((a, b) => a + b, 0) : flags[Number(choice)];
+      passed += n;
+      total += perCell;
+      const label = all ? n + ' / 3' : n ? '通过' : '未通过';
+      return `<td style="padding:8px 3px;background:rgba(32,145,104,${0.2 * n / perCell})">${label}</td>`;
+    }).join('')}</tr>`).join('');
+  $('#bandSummary').textContent = `共 ${total} 次往返仿真，${passed} 次通过全部判据。` +
+    (all ? '每格显示通过组数与测试组数。' : '');
+}
+
 function flotation() {
   const shares = [70, 75, 80, 85, 90];
   $('#result').innerHTML = `<section class="panel">
@@ -230,7 +267,12 @@ function flotation() {
       <tbody id="shoeRows"></tbody>
     </table></div>
     <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
-    ${link('#progress','查看承载模型与合成数据拟合记录')}</section>`;
+    ${link('#progress','查看承载模型与合成数据拟合记录')}</section>
+    ${D.supportBands ? supportBands() : ''}`;
+  if (D.supportBands) {
+    $('#bedChoice').onchange = drawBands;
+    drawBands();
+  }
   const mu = $('#shoeMu'), drag = $('#bladeDrag');
   const draw = () => {
     const rows = D.flotation.filter(r => r[1] === Number(mu.value) && r[2] === Number(drag.value));

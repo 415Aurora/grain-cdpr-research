@@ -219,4 +219,15 @@ if (d.flotation) {
   }
   assert.equal(seen.size, 72);
 }
+if (d.supportBands) {
+  assert(d.flotation);
+  assert.deepEqual(d.supportBands.map(r => r[0]), [350, 400, 450, 500, 550, 600]);
+  for (const [, cells] of d.supportBands) {
+    assert.equal(cells.length, 7);
+    for (const flags of cells) {
+      assert.equal(flags.length, 3);
+      assert(flags.every(n => n === 0 || n === 1));
+    }
+  }
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');
