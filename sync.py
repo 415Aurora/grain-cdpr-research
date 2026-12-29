@@ -77,6 +77,8 @@ def capture(project):
         "releases/Grain-CDPR-attitude/*.html",
         "releases/Grain-CDPR-flotation/*.zip",
         "releases/Grain-CDPR-flotation/*.sha256",
+        "releases/Grain-CDPR-flotation/SHA256SUMS.txt",
+        "releases/Grain-CDPR-flotation/grain_cdpr-*.whl",
         "releases/Grain-CDPR-flotation/*.html",
     ]
     for pattern in patterns:
