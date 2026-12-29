@@ -207,16 +207,16 @@ if (d.cable) {
   assert.equal(seen.size, comparison.length);
 }
 if (d.flotation) {
-  assert(d.cable && d.sources.flotation && d.flotation.length === 54);
+  assert(d.cable && d.sources.flotation && d.flotation.length === 72);
   const seen = new Set();
   for (const row of d.flotation) {
     const [layout, mu, blade, geometry, ...counts] = row;
-    assert(['C4F', 'C4R', 'C4'].includes(layout) && [0, 0.2, 0.4].includes(mu));
+    assert(['C4F', 'C4R', 'C4', 'C4W'].includes(layout) && [0, 0.2, 0.4].includes(mu));
     assert([0, 100, 150, 250, 500, 550].includes(blade));
     assert(Number.isInteger(geometry) && geometry > 0 && geometry <= 1369);
     assert(counts.length === 5 && counts.every(n => Number.isInteger(n) && n >= 0 && n <= geometry));
     seen.add([layout, mu, blade].join(':'));
   }
-  assert.equal(seen.size, 54);
+  assert.equal(seen.size, 72);
 }
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

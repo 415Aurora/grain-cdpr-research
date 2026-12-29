@@ -684,7 +684,7 @@ if (source / "attitude").is_dir():
 if (source / "flotation/envelope").is_dir():
     envelope = read("flotation/envelope/map")
     axis = list(range(37))
-    layouts = ("C4F", "C4R", "C4")
+    layouts = ("C4F", "C4R", "C4", "C4W")
     shares = (0.7, 0.75, 0.8, 0.85, 0.9)
     expected = {(layout, mu, blade) for layout in layouts for mu in (0, 0.2, 0.4)
                 for blade in (0, 100, 150, 250, 500, 550)}

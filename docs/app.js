@@ -88,7 +88,7 @@ function home() {
    ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
    ...(D.attitude ? [['07', '姿态稳定', '筛选四、六、八绳布置，比较静力余量和停刮仿真结果。', '#attitude']] : []),
    ...(D.cable ? [['08', '纯绳作业', '在相同的往复路径上比较六绳和八绳平台的张力与回稳时间。', '#cable']] : []),
-   ...(D.flotation ? [['09', '粮面承载', '改变摩擦系数与刮板阻力，查看三种四绳布置的双向静力平衡点数。', '#flotation']] : []),
+   ...(D.flotation ? [['09', '粮面承载', '改变摩擦系数与刮板阻力，比较四种四绳布置的双向静力平衡点数。', '#flotation']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -218,6 +218,7 @@ function flotation() {
     <div class="row"><h2>粮面承担多少重量时，四绳平台能维持平衡？</h2>
     <span class="tag warm">静力计算 · 假设载荷</span></div>
     <p>四个滑靴承受部分平台重量，其余由绳索承担。按 1 m 间距在 36 m 方仓中检查 1,369 个位置，平台参考高度为 2 m。只有沿 X 轴正反两个方向分别计算都能平衡的位置才计入表内。</p>
+    <p>C4F 与 C4W 的四角锚点均高 6 m。对比这两行，可以看到改变平台出绳点位置对平衡范围的影响。</p>
     <div class="row"><label>滑靴摩擦系数 <select id="shoeMu">
       <option>0</option><option selected>0.2</option><option>0.4</option></select></label>
       <label>刮板阻力 <select id="bladeDrag">${[0,100,150,250,500,550].map(n =>
