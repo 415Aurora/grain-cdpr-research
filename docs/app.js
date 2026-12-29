@@ -372,13 +372,13 @@ function progress() {
    )
    .join('')}
  <p class="note">测试记录 ${(D.testTime || D.checked).replace('T', ' ')}（本机时间）<br>共 ${tests.tests} 项，失败 ${tests.failures} 项，错误 ${tests.errors} 项，跳过 ${tests.skipped} 项。测试独立统计，不代表各组实验都在这轮测试中运行。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>
- <section class="panel section"><h3>后续研究计划</h3>${events([
-   ['0.7', '控制算法'],
+ <section class="panel section"><h3>当前与后续研究计划</h3>${events([
+   ['0.7', '离线动力学与控制算法（开发中）'],
    ['0.8', 'ROS 2 与硬件在环准备'],
    ['0.9', '粮食 DEM 联合仿真'],
    ['1.0', '可复现数字样机'],
  ])}</section>
- <section class="panel"><h3>记录范围</h3><p>页面展示固定姿态、直线绳索、XYZ 平移模型。刮板载荷均为假设值。仿真结果不代表实测性能或实机安全范围。</p><p class="note">自动测试取自发布包 pytest.xml，工作空间来自 topology_comparison.json，规划来自 sweep_plan.json，轨迹来自 trajectory_baseline 与 trajectory_demo。公开下载仅保留实验字段。</p></section></div></div>`;
+ <section class="panel"><h3>记录范围</h3><p>工作空间和覆盖率计算假定平台姿态固定，绳索为直线，平台仅沿 XYZ 三轴平移。姿态释放试验单独考察平台自由转动后的短时响应。刮板载荷均为假设值，仿真结果不代表实测性能或实机安全范围。</p><p class="note">测试统计按报告日期单独更新，不能据此认定当前开发版本已通过全部测试。工作空间、规划与轨迹数据分别取自对应的仿真汇总。公开下载仅保留实验字段。</p></section></div></div>`;
 }
 const key = 'grain-cdpr:tasks:v1';
 const states = ['待处理', '进行中', '已完成'];
