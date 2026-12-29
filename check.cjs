@@ -241,4 +241,13 @@ if (d.landings) {
     });
   }
 }
+if (d.bladeEntry) {
+  assert(d.landings && d.bladeEntry.length === 96);
+  d.bladeEntry.forEach(([y, duration, cap, ...flags], i) => {
+    assert.equal(y, 15 + Math.floor(i / 24));
+    assert.equal(duration, [7.5, 9, 10][Math.floor(i / 8) % 3]);
+    assert.equal(cap, 24 + 4 * (i % 8));
+    assert(flags.length === 5 && flags.every(n => n === 0 || n === 1));
+  });
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

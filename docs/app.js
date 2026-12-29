@@ -250,12 +250,49 @@ function drawLandings() {
   $('#landingSummary').textContent = summary.join('，') + '。';
 }
 
+function entryPanel() {
+  const options = values => '<option value="">全部</option>' +
+    values.map(n => `<option value="${n}">${n}</option>`).join('');
+  return `<section class="panel">
+    <div class="row"><h2>刮板入粮时，延长载荷转移时间有何影响？</h2>
+      <span class="tag warm">C4W · 整机离面起步</span></div>
+    <p>这个试验从整机最低点高于粮面 6 mm 的悬挂姿态开始，增加 2 秒接近过程。刮板向下入粮产生的阻力单独计算，只有滑靴的竖向支承力计入承重比例。</p>
+    <div class="row">
+      <label>路径 Y 坐标（米） <select id="entryY">${options([15,16,17,18])}</select></label>
+      <label>载荷转移时间（秒） <select id="entryTime">${options([7.5,9,10])}</select></label>
+    </div>
+    <p id="entrySummary" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:510px;text-align:center;border-spacing:4px">
+      <caption>不同参考入粮阻力下的通过次数与试验次数</caption>
+      <thead><tr><th scope="col">单侧接触时间<br>占比上限</th>
+      ${[0,50,100,200,300].map(n => `<th scope="col">${n} N</th>`).join('')}</tr></thead>
+      <tbody id="entryRows"></tbody>
+    </table></div>
+    <p class="note">列标题为全幅刮板入粮 100 mm 时的参考阻力，实际反力受速度与接触范围影响。本组刮板下伸 30 mm，每侧留 500 mm 支承带，单程 1.8 m，目标承重 75%。阻力参数尚未实测标定。</p>
+  </section>`;
+}
+
+function drawEntry() {
+  const y = Number($('#entryY').value), time = Number($('#entryTime').value);
+  const rows = D.bladeEntry.filter(r => (!y || r[0] === y) && (!time || r[1] === time));
+  let passed = 0;
+  $('#entryRows').innerHTML = [24,28,32,36,40,44,48,52].map(cap => {
+    const subset = rows.filter(r => r[2] === cap);
+    return `<tr><th scope="row">${cap}%</th>${[3,4,5,6,7].map(j => {
+      const n = subset.reduce((sum,r) => sum + r[j], 0);
+      passed += n;
+      return `<td style="padding:6px;background:rgba(32,145,104,${0.2*n/subset.length})">${n} / ${subset.length}</td>`;
+    }).join('')}</tr>`;
+  }).join('');
+  $('#entrySummary').textContent = `所选工况共 ${rows.length * 5} 次仿真，${passed} 次通过全部判据。`;
+}
+
 function supportBands() {
   const shifts = [0, 25, 50, 75, 100, 125, 150];
   return `<section class="panel">
     <div class="row"><h2>支承带宽度和错位如何影响往返作业？</h2>
       <span class="tag warm">C4W · MuJoCo 往返仿真</span></div>
-    <p>3 m 刮板为左右滑靴各留一条不刮的支承带。单带越宽，有效刮宽越小。表头表示两条带相对滑靴同时横向偏移的距离。</p>
+    <p>3 m 刮板为左右滑靴各留一条不刮的支承带。单带越宽，有效刮宽越小。表头表示两条带相对滑靴同时横向偏移的距离。此组采用水平释放，接触网格为 50 mm，未计刮板竖向入粮阻力。</p>
     <label>粮床与刮阻参数 <select id="bedChoice">
       <option value="all">三组汇总</option><option value="0">标称组 · 1200 Pa</option>
       <option value="1">松软极值组 · 850 Pa</option><option value="2">密实极值组 · 1550 Pa</option>
@@ -307,7 +344,12 @@ function flotation() {
     <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
     ${link('#progress','查看承载模型与合成数据拟合记录')}</section>
     ${D.landings ? landingPanel() : ''}
+    ${D.bladeEntry ? entryPanel() : ''}
     ${D.supportBands ? supportBands() : ''}`;
+  if (D.bladeEntry) {
+    $('#entryY').onchange = $('#entryTime').onchange = drawEntry;
+    drawEntry();
+  }
   if (D.landings) {
     $('#landingY').onchange = $('#landingD').onchange = drawLandings;
     drawLandings();

@@ -797,6 +797,39 @@ if any((study / (name + ".csv")).is_file() for name in starts):
                 outcomes.append([y, distance, *flags])
         methods.append(outcomes)
     data["landings"] = methods
+
+# Each row contains a path, transfer time, single-contact cap and five pass flags.
+entry_file = study / "entry.csv"
+if entry_file.is_file():
+    if "landings" not in data:
+        raise ValueError("Missing landing comparison")
+    with entry_file.open(encoding="utf-8-sig") as f:
+        trials = list(csv.DictReader(f))
+    lookup = {r["id"]: r for r in trials}
+    if len(trials) != 480 or len(lookup) != 480:
+        raise ValueError("Incomplete blade entry study")
+    fixed = dict(anchor_m=6.5, share=.75, speed_m_s=.2, origin_x_m=18.9, commanded_distance_m=1.8,
+                 lane_width_m=.5, lane_shift_m=0, blade_drop_m=.03, approach_s=2, cut_fraction=.45,
+                 nominal_pa=1100, trim_limit_m=.005, p50_Pa=1200, blade_ref_N=250,
+                 track_limit_m=.01, min_bearing=.7, dt_s=.001, cell_m=.05)
+    entries = []
+    for y in range(15, 19):
+        for duration in (7.5, 9, 10):
+            for cap in range(24, 53, 4):
+                flags = []
+                for force in (0, 50, 100, 200, 300):
+                    r = lookup[f"y{y}_t{duration}_r{cap}_f{force}"]
+                    values = dict(fixed, origin_y_m=y, transfer_s=duration, contact_split=cap / 100,
+                                  blade_entry_N=force)
+                    if (r["layout"] != "C4W" or r["scenario"] != "cycle_cut"
+                            or any(r[k] != "True" for k in ("completed", "blind", "staged", "feedback", "hanging"))
+                            or any(finite(float(r[k])) != v for k, v in values.items())
+                            or r["events"] is None or r["passed"] != str(not r["events"])
+                            or ("jerk" in r["events"].split("|")) != (finite(float(r["max_jerk_m_s3"])) > 1 + 1e-9)):
+                        raise ValueError("Unexpected blade entry conditions or result")
+                    flags.append(int(r["passed"] == "True"))
+                entries.append([y, duration, cap, *flags])
+    data["bladeEntry"] = entries
 check_public(data)
 for rows in files.values():
     check_public(rows)
