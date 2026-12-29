@@ -121,6 +121,9 @@ def prepare(project, manifest, title, note):
         subprocess.run([sys.executable, ROOT / "build.py", project, "--out", stage], check=True)
         if (DOCS / "design.csv").exists() and not (stage / "design.csv").exists():
             raise ValueError("Missing optimization data. Preserve the last verified design.")
+        if (DOCS / "data.js").exists() and '"dynamics":' in (DOCS / "data.js").read_text("utf-8"):
+            if '"dynamics":' not in (stage / "data.js").read_text("utf-8"):
+                raise ValueError("Missing dynamics data. Preserve the verified study.")
         subprocess.run(["node", ROOT / "check.cjs", stage], check=True)
         subprocess.run(["node", "--check", DOCS / "app.js"], check=True)
         if {p.name for p in stage.iterdir()} - PAYLOAD:

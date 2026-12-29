@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import re
@@ -339,6 +340,66 @@ if (source / "optimization.json").is_file():
         )
     if not data["design"]:
         raise ValueError("Empty design study")
+if (source / "dynamics.json").is_file():
+    dyn = read("dynamics")
+    cfg = dyn["study"]
+    levels = cfg["tilt_levels_Nm"]
+    if (
+        dyn["quick"] is not False
+        or not data.get("design")
+        or dyn["source_sha256"] != hashlib.sha256((source / "optimization.json").read_bytes()).hexdigest()
+        or cfg["dynamics"]["tilt_limit_Nm"] is not None
+        or cfg["dynamics"]["yaw_limit_Nm"] is not None
+        or levels != sorted(set(levels))
+        or not levels
+        or any(finite(v) < 0 for v in levels)
+    ):
+        raise ValueError("Incomplete dynamics study or different support assumptions")
+    designs = {f"{r[0]}-{r[1]}" for r in data["design"]}
+    expected = {(key, "retimed") for key in designs}
+    expected.update((k, m) for k in cfg["guarded"] for m in ("guarded", "stress"))
+    expected.update((k, m) for k in cfg["focus"] for m in ("tracked", "rapid", "half_step"))
+    trials = []
+    for run in dyn["runs"] + dyn["convergence"]:
+        key, profile, method = run["case_id"], run["profile"], run["method"]
+        if key not in designs or (key, profile) not in expected or method not in ("forward", "inverse"):
+            raise ValueError("Unrecognized dynamics case")
+        expected.remove((key, profile))
+        summary, timing = run["summary"], run["timing"]
+        cov = summary["coverage"]
+        total = cov["work_passes"]
+        passed = cov["qualified_passes"]
+        route = cov["route_fraction"]
+        if (
+            type(total) is not int or type(passed) is not int or not 0 <= passed <= total or not total
+            or cov["floor_m2"] != 1296 or not 0 < finite(cov["planned_fraction"]) <= 1
+            or abs(finite(cov["planned_m2"]) - 1296 * cov["planned_fraction"]) > 1e-5
+            or summary["status"] != ("failed" if route is None else "conditional")
+            or (route is None) != bool(summary["failed_phases"])
+            or (route is not None and (route != cov["planned_fraction"] or passed != total))
+            or [x["limit_Nm"] for x in run["tilt_scan"]] != levels
+        ):
+            raise ValueError("Inconsistent route coverage")
+        scan = []
+        for entry in run["tilt_scan"]:
+            count, fraction = entry["qualified_passes"], entry["route_fraction"]
+            if (
+                entry["work_passes"] != total or type(count) is not int or not 0 <= count <= passed
+                or (fraction is not None and (fraction != route or count != total))
+            ):
+                raise ValueError("Invalid tilt sensitivity result")
+            scan.append([count, fraction])
+        trials.append(dict(
+            name=key, profile=profile, method=method, load=finite(run["load_N"]),
+            total=total, passed=passed, route=route, scan=scan,
+            seconds=finite(summary["duration_s"]), tilt=finite(summary["peaks"]["tilt_Nm"]),
+            ramp=finite(timing["ramp_s"]), guard=finite(timing["tension_guard_N"]),
+            inset=finite(timing["inset_m"]) * 1000,
+        ))
+    if expected:
+        raise ValueError("Missing dynamics cases")
+    data["sources"]["dynamics"] = stamp(dyn)
+    data["dynamics"] = dict(levels=levels, trials=trials)
 check_public(data)
 for rows in files.values():
     check_public(rows)

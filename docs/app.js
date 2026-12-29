@@ -85,6 +85,7 @@ function home() {
    ...(D.design
      ? [['05', '布置优化', '比较锚点与作业参数变化后的全仓覆盖率、用时和张力余量。', '#design']]
      : []),
+   ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -186,6 +187,7 @@ function model() {
 }
 const routes = ['experiments', 'workspace', 'timing', 'replay'];
 if (D.design) routes.push('design');
+if (D.dynamics) routes.push('dynamics');
 function experiments(id) {
   const stamp = D.sources?.[id];
   main.innerHTML =
@@ -197,12 +199,52 @@ function experiments(id) {
         : '历史回放 · 录制版本见下方',
     ) +
     tabs(
-      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化'].slice(0, routes.length),
+      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核'].slice(0, routes.length),
       routes.indexOf(id),
       'route',
     ) +
     '<div id="result" class="section"></div>';
-  [planning, workspace, timing, replay, design][routes.indexOf(id)]();
+  [planning, workspace, timing, replay, design, dynamics][routes.indexOf(id)]();
+}
+function dynamics() {
+  const { levels, trials } = D.dynamics;
+  const modes = {
+    guarded: '内缩路径并预留张力',
+    stress: '提高阻力',
+    tracked: '原路径闭环跟踪',
+    rapid: '快速换载',
+    retimed: '重定时逆动力学',
+    half_step: '积分步长减半',
+  };
+  $('#result').innerHTML = `<section class="panel">
+    <div class="row"><h2>整仓动力学复核</h2><span class="tag warm">固定姿态 · 离线仿真</span></div>
+    <p>先选择试验，再查看不同倾覆力矩上限下能通过多少作业段。上限只用于筛选已有结果，平台姿态仍由理想外部约束保持。</p>
+    <div class="row">
+      <label>试验<select id="trialMode">${Object.entries(modes).filter(([key]) => trials.some(r => r.profile === key)).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
+      <label>倾覆力矩上限<select id="tiltLimit"><option value="-1">不限</option>${levels.map((n, i) => `<option value="${i}">${n} N·m</option>`).join('')}</select></label>
+    </div>
+    <p id="trialStats" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;text-align:right;white-space:nowrap;line-height:2.4;border-spacing:12px 0">
+      <thead><tr><th style="text-align:left">方案</th><th>合格段</th><th>整程覆盖率</th><th>方法</th><th>阻力 N</th><th>倾覆峰值 N·m</th><th>用时 min</th><th>内缩 mm</th><th>预留张力 N</th><th>换载设定 s</th></tr></thead>
+      <tbody id="trialRows"></tbody></table></div>
+    <p class="note">整程覆盖率按合格全程的规划扫掠并集面积除以 1,296 m² 计算。作业段与相邻换载均合格才计入合格段数，任一环节失败则不报整程覆盖率。逆动力学只检查参考运动，正向仿真还模拟卷扬机跟踪。参考运动无解时仅列逆动力学结果，峰值仅统计可解样本。倾覆峰值取自原算例，不含偏航力矩。</p>
+    ${link('#progress', '查看换载与姿态释放试验记录')}</section>`;
+  function drawTrials() {
+    const limit = Number($('#tiltLimit').value);
+    const results = trials.filter(r => r.profile === $('#trialMode').value).map(r => {
+      const [count, fraction] = limit < 0 ? [r.passed, r.route] : r.scan[limit];
+      return { ...r, count, fraction };
+    }).sort((a, b) => (b.fraction ?? -1) - (a.fraction ?? -1));
+    const ok = results.filter(r => r.fraction !== null);
+    $('#trialStats').textContent = `${results.length} 套方案中，${ok.length} 套通过整程检查。` +
+      (ok.length ? `最高整程覆盖率为 ${pct(ok[0].fraction)}。` : '请查看各方案的合格段数。');
+    $('#trialRows').innerHTML = results.map(r => `<tr><td style="text-align:left">${escapeText(r.name)}</td>
+      <td>${r.count} / ${r.total}</td><td>${r.fraction === null ? '<span class="tag warm">未通过</span>' : '<b>' + pct(r.fraction) + '</b>'}</td>
+      <td>${r.method === 'forward' ? '正向' : '逆动力学'}</td><td>${r.load}</td><td>${fmt(r.tilt, 2)}</td>
+      <td>${fmt(r.seconds / 60, 2)}</td><td>${fmt(r.inset, 1)}</td><td>${r.guard}</td><td>${r.ramp}</td></tr>`).join('');
+  }
+  $('#trialMode').onchange = $('#tiltLimit').onchange = drawTrials;
+  drawTrials();
 }
 function design() {
   const modes = {
@@ -368,7 +410,7 @@ function progress() {
  ${Object.entries(D.sources || {})
    .map(
      ([name, s]) =>
-       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
+       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化', dynamics: '动力学复核' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
    )
    .join('')}
  <p class="note">测试记录 ${(D.testTime || D.checked).replace('T', ' ')}（本机时间）<br>共 ${tests.tests} 项，失败 ${tests.failures} 项，错误 ${tests.errors} 项，跳过 ${tests.skipped} 项。测试独立统计，不代表各组实验都在这轮测试中运行。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>

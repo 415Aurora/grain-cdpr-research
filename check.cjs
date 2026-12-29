@@ -76,4 +76,24 @@ if (d.design) {
     }
   }
 }
+if (d.dynamics) {
+  const { levels, trials } = d.dynamics;
+  assert(d.sources.dynamics && levels.length && trials.length);
+  assert.equal(trials.filter(r => r.profile === 'retimed').length, d.design.length);
+  assert.equal(new Set(trials.map(r => r.name + ':' + r.profile)).size, trials.length);
+  for (const r of trials) {
+    assert(d.design.some(([layout, mode]) => r.name === layout + '-' + mode));
+    assert(['guarded', 'tracked', 'rapid', 'stress', 'retimed', 'half_step'].includes(r.profile));
+    assert(r.load > 0 && r.seconds > 0 && r.tilt >= 0 && r.guard >= 0 && r.inset >= 0 && r.ramp > 0);
+    assert(r.route === null || (r.passed === r.total && r.route > 0 && r.route <= 1));
+    assert.equal(r.scan.length, levels.length);
+    r.scan.forEach(([n, area], i) => {
+      assert(n <= r.passed && (area === null || (area === r.route && n === r.total)));
+      if (i) {
+        assert(n >= r.scan[i - 1][0]);
+        if (r.scan[i - 1][1] !== null) assert.equal(area, r.route);
+      }
+    });
+  }
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');
