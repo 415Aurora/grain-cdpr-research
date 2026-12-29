@@ -242,7 +242,17 @@ function attitude() {
     ${table(['控制方式','卸载时长','支撑上限 N·m','观测延迟 ms','载荷迟到 ms','噪声倍率','姿态试验','驱动检查','张力变化率','联合通过'], 'driveRows')}
     <p class="note">MPC 为模型预测控制。趋势 MPC 根据观测估计载荷变化，计划换载则预先知道载荷时序。控制方式后的数值是调力目标的斜率上限，单位为 N/s。实际张力变化率单独按 1,000 N/s 检查。端点结果不代表行进中的整程表现。</p>
     </section>` : '';
-  $('#result').innerHTML = motionPanel + forwardPanel + `<section class="panel section">
+  const compensationPanel = D.compensation ? `<section class="panel section">
+    <div class="row"><h2>同一阻力波形下的卷筒补偿</h2>
+      <label>波形 <select id="waveChoice">${D.compensation.map((w, i) =>
+        `<option value="${i}" ${i === 14 ? 'selected' : ''}>${String(i).padStart(2, '0')} · ${w.baseline ? '配对对照' : '独立复核'}</option>`
+      ).join('')}</select></label></div>
+    <p>四绳平台采用六点支承。阻力在 500 N 上下波动 50 N，方向偏差幅度为 2°。各次整程仿真沿用同一套运动指令，积分步长上限为 1 ms。</p>
+    <p id="wavePeriods" aria-live="polite"></p>
+    ${table(['策略','加加速度峰值 m/s³','张力变化率峰值 N/s','绳长变化率峰值 m/s','整程判定'], 'waveRows')}
+    <p class="note">前 16 组对比补偿前后，后 8 组未参与选参，只验证补偿后的表现。补偿使用卷筒编码器反馈和预定转矩。仿真假设每个积分步都能读取准确的卷筒速度。</p>
+    </section>` : '';
+  $('#result').innerHTML = motionPanel + compensationPanel + forwardPanel + `<section class="panel section">
     <div class="row"><h2>绳索能否独立保持姿态？</h2>
     <label>绳数 <select id="cableCount"><option value="">全部</option>${[4,6,8].map(n =>
       '<option value="' + n + '">' + n + ' 绳</option>').join('')}</select></label></div>
@@ -263,6 +273,20 @@ function attitude() {
   };
   filter.onchange = draw;
   draw();
+  if (D.compensation) {
+    const select = $('#waveChoice');
+    const renderWave = () => {
+      const w = D.compensation[Number(select.value)];
+      $('#wavePeriods').textContent = `阻力周期 ${fmt(w.force, 3)} 秒，方向周期 ${fmt(w.heading, 3)} 秒。`;
+      const row = (label, [jerk, slew, speed, passed]) => `<tr><th scope="row">${label}</th>
+        <td>${fmt(jerk, 3)}</td><td>${fmt(slew, 2)}</td><td>${fmt(speed, 6)}</td>
+        <td><b>${passed ? '通过' : '未通过'}</b></td></tr>`;
+      $('#waveRows').innerHTML = (w.baseline ? row('仅重定时', w.baseline) : '') +
+        row('重定时与卷筒补偿', w.corrected);
+    };
+    select.onchange = renderWave;
+    renderWave();
+  }
   if (D.forward) {
     const methods = { scheduled: '计划换载', mpc: '原始 MPC', reactive: '速率 MPC', driven: '卷筒 MPC', slope: '趋势 MPC' };
     const kind = $('#stopKind');

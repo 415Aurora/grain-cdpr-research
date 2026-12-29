@@ -575,6 +575,51 @@ if (source / "attitude").is_dir():
         if len(commands) != 1:
             raise ValueError("Mixed motion commands")
         data["motion"] = full
+        if (motion / "corrected.json").is_file():
+            # Pair only identical input waves at the same integration step.
+            waves = []
+            schedule = set()
+            for batch, prefix, count in (("corrected", "encoder", 24), ("holdout", "check", 16)):
+                trials = read("attitude/motion/" + batch)
+                with (motion / (batch + ".csv")).open(encoding="utf-8-sig") as f:
+                    rows = [r for r in csv.DictReader(f) if float(r["step_s"]) == 0.001]
+                if len(trials) != count or len(rows) != count:
+                    raise ValueError("Incomplete compensation trials")
+                for i, (trial, row) in enumerate(zip(trials, rows, strict=True)):
+                    summary, wave = trial["summary"], trial["variation"]
+                    params = trial["parameters"]
+                    if (trial["id"] != f"{prefix}{i:02d}" or trial["id"] != row["id"]
+                            or trial["route_sha256"] != routes["route"]["route_sha256"]
+                            or params["settings"]["load_N"] != 500 or params["settings"]["step_s"] != 0.001
+                            or params["settings"]["cap_Nm"] != 700 or trial["pairs"]["limit_N"] != 600
+                            or wave["amplitude_N"] != 50 or wave["heading_deg"] != 2
+                            or not summary["complete"] or summary["phases"] != 203
+                            or summary["status"] != row["status"] or summary["status"] not in ("passed", "violated")
+                            or (summary["status"] == "passed") != (not summary["violations"])):
+                        raise ValueError("Inconsistent compensation case")
+                    schedule.add(trial["commands_sha256"])
+                    values = []
+                    for key in ("platform_jerk_m_s3", "slew_N_s", "span_speed_m_s"):
+                        value = finite(summary["peaks"][key])
+                        if not math.isclose(value, float(row[key]), abs_tol=1e-9):
+                            raise ValueError("Mismatched compensation peaks")
+                        values.append(round(value, 6))
+                    values.append(summary["status"] == "passed")
+                    if batch == "corrected":
+                        if trial["encoder"]["gain"] != 1 or trial["encoder"]["anticipate"] is not True:
+                            raise ValueError("Unexpected encoder settings")
+                        waves.append(dict(force=round(finite(wave["period_s"]), 4),
+                                          heading=round(finite(wave["heading_period_s"]), 4),
+                                          corrected=values))
+                    else:
+                        if wave != corrected[i]["variation"] or trial.get("encoder"):
+                            raise ValueError("Unpaired waveform")
+                        waves[i]["baseline"] = values
+                if batch == "corrected":
+                    corrected = trials
+            if len(schedule) != 1:
+                raise ValueError("Changed reference schedule")
+            data["compensation"] = waves
 check_public(data)
 for rows in files.values():
     check_public(rows)

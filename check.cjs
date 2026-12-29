@@ -148,6 +148,19 @@ if (d.motion) {
   assert.equal(d.motion.filter(r => r.model === 'paired').length, 9);
   assert.equal(d.motion.filter(r => r.model === 'passive').length, 1);
 }
+if (d.compensation) {
+  assert(d.motion && d.compensation.length === 24);
+  d.compensation.forEach((wave, i) => {
+    assert.deepEqual(Object.keys(wave).sort(), i < 16 ? ['baseline', 'corrected', 'force', 'heading'] :
+      ['corrected', 'force', 'heading']);
+    assert([wave.force, wave.heading].every(v => Number.isFinite(v) && v > 0));
+    for (const metrics of i < 16 ? [wave.baseline, wave.corrected] : [wave.corrected]) {
+      assert(Array.isArray(metrics) && metrics.length === 4 && typeof metrics[3] === 'boolean');
+      assert(metrics.slice(0, 3).every(v => Number.isFinite(v) && v >= 0));
+      if (metrics[3]) assert(metrics[0] <= 1.000001 && metrics[1] <= 1000.000001 && metrics[2] <= 0.300001);
+    }
+  });
+}
 if (d.forward) {
   assert(d.attitude && d.forward.length === 15);
   const settings = new Set();
