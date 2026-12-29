@@ -787,7 +787,8 @@ if any((study / (name + ".csv")).is_file() for name in starts):
                     if key != "cycle75":
                         values.update(nominal_pa=1100, trim_limit_m=.005)
                     if (r["layout"] != "C4W" or r["scenario"] != mode
-                            or r.get("hanging", "False") != str(name == "hanging")
+                            or (r.get("hanging") or "False") != str(name == "hanging")
+                            or any(float(r.get(k, 0)) != 0 for k in ("approach_s", "blade_entry_N"))
                             or any(r[k] != "True" for k in ("completed", "staged", "feedback"))
                             or any(finite(float(r[k])) != v for k, v in values.items())
                             or r["events"] is None or r["passed"] != str(not r["events"])):

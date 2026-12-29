@@ -218,7 +218,7 @@ function landingPanel() {
   return `<section class="panel">
     <div class="row"><h2>偏离仓中线时，怎样着床更稳？</h2>
       <span class="tag warm">C4W · MuJoCo 往返仿真</span></div>
-    <p>从 X = 18 m 起步，沿正 X 方向作业后原路返回。水平释放从水平姿态静止起步，自然悬挂先求四绳平衡姿态，再从低侧接触粮面并逐步调平。</p>
+    <p>从 X = 18 m 起步，沿正 X 方向作业后原路返回。水平释放从水平姿态静止起步，自然悬挂先求四绳平衡姿态，再从低侧接触粮面并逐步调平。本表以最低滑靴离面 6 mm 为初始条件，未计刮板竖向入粮阻力。</p>
     <div class="row">
       <label>路径 Y 坐标 <select id="landingY">${options([15,16,17,18,19,20,21])}</select></label>
       <label>单程距离 <select id="landingD">${options([1.8,3,4,5,6])}</select></label>
