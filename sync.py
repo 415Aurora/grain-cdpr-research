@@ -55,6 +55,7 @@ def capture(project):
         "docs/**/*.md",
         "src/**/*.py",
         "configs/**/*.json",
+        "configs/flotation_fit_demo.csv",
         "apps/**/*.py",
         "apps/**/*.html",
         "apps/**/*.css",
@@ -126,7 +127,7 @@ def prepare(project, manifest, title, note):
             def sections(path):
                 return json.loads(path.read_text("utf-8").split("=", 1)[1].strip().removesuffix(";")).keys()
             missing = (sections(DOCS / "data.js") - sections(stage / "data.js")) & {
-                "dynamics", "attitude", "motion", "forward", "compensation", "cable"
+                "dynamics", "attitude", "motion", "forward", "compensation", "cable", "flotation"
             }
             if missing:
                 raise ValueError("Missing verified results: " + ", ".join(sorted(missing)))

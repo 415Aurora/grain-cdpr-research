@@ -681,6 +681,44 @@ if (source / "attitude").is_dir():
                               gapMm=1000 * min(float(r["min_cable_gap_m"]) for r in group),
                               margin=min(float(r["min_tension_margin_N"]) for r in group)))
         data["cable"] = dict(areas=areas, comparison=comparison)
+if (source / "flotation/envelope").is_dir():
+    envelope = read("flotation/envelope/map")
+    axis = list(range(37))
+    layouts = ("C4F", "C4R", "C4")
+    shares = (0.7, 0.75, 0.8, 0.85, 0.9)
+    expected = {(layout, mu, blade) for layout in layouts for mu in (0, 0.2, 0.4)
+                for blade in (0, 100, 150, 250, 500, 550)}
+    if (not data.get("cable") or envelope["schema"] != "flotation-envelope-1"
+            or envelope["x_m"] != axis or envelope["y_m"] != axis or envelope["z_m"] != 2):
+        raise ValueError("Unexpected flotation grid")
+    with (source / "flotation/envelope/summary.csv").open(encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    summaries = {(r["layout"], float(r["mu"]), float(r["blade_N"]), float(r["share"])): r for r in rows}
+    if len(rows) != len(summaries) or len(rows) != len(expected) * len(shares):
+        raise ValueError("Incomplete flotation summary")
+    grid = []
+    for layer in envelope["layers"]:
+        key = layer["layout"], finite(layer["mu"]), finite(layer["blade_N"])
+        expected.remove(key)
+        intervals = layer["both"]
+        if (len(intervals) != 1369 or layer["geometry_points"] != 1369 - intervals.count(-1)
+                or sorted(t["share"] for t in layer["targets"]) != list(shares)):
+            raise ValueError("Missing flotation cells or support fractions")
+        valid = [v for v in intervals if v not in (-1, None)]
+        if any(len(v) != 2 or not 0 <= finite(v[0]) <= finite(v[1]) <= 1 for v in valid):
+            raise ValueError("Invalid support interval")
+        counts = []
+        for t in sorted(layer["targets"], key=lambda x: x["share"]):
+            row = summaries[(*key, t["share"])]
+            count = sum(lo <= t["share"] <= hi for lo, hi in valid)
+            if count != t["both"] or count != int(row["both"]) or int(row["geometry_points"]) != layer["geometry_points"]:
+                raise ValueError("Flotation counts disagree")
+            counts.append(count)
+        grid.append([*key, layer["geometry_points"], *counts])
+    if expected:
+        raise ValueError("Missing flotation scenarios")
+    data["flotation"] = grid
+    data["sources"]["flotation"] = stamp(envelope)
 check_public(data)
 for rows in files.values():
     check_public(rows)

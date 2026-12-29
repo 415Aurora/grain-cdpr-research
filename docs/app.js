@@ -88,6 +88,7 @@ function home() {
    ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
    ...(D.attitude ? [['07', '姿态稳定', '筛选四、六、八绳布置，比较静力余量和停刮仿真结果。', '#attitude']] : []),
    ...(D.cable ? [['08', '纯绳作业', '在相同的往复路径上比较六绳和八绳平台的张力与回稳时间。', '#cable']] : []),
+   ...(D.flotation ? [['09', '粮面承载', '改变摩擦系数与刮板阻力，查看三种四绳布置的双向静力平衡点数。', '#flotation']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -192,6 +193,7 @@ if (D.design) routes.push('design');
 if (D.dynamics) routes.push('dynamics');
 if (D.attitude) routes.push('attitude');
 if (D.cable) routes.push('cable');
+if (D.flotation) routes.push('flotation');
 function experiments(id) {
   const stamp = D.sources?.[id];
   main.innerHTML =
@@ -203,12 +205,42 @@ function experiments(id) {
         : id === 'cable' ? 'cable-only-1　·　无外部支承　·　MuJoCo 仿真' : '历史回放 · 录制版本见下方',
     ) +
     tabs(
-      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核', '姿态稳定', '纯绳作业'].slice(0, routes.length),
+      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核', '姿态稳定', '纯绳作业', '粮面承载'].slice(0, routes.length),
       routes.indexOf(id),
       'route',
     ) +
     '<div id="result" class="section"></div>';
-  [planning, workspace, timing, replay, design, dynamics, attitude, cable][routes.indexOf(id)]();
+  [planning, workspace, timing, replay, design, dynamics, attitude, cable, flotation][routes.indexOf(id)]();
+}
+function flotation() {
+  const shares = [70, 75, 80, 85, 90];
+  $('#result').innerHTML = `<section class="panel">
+    <div class="row"><h2>粮面承担多少重量时，四绳平台能维持平衡？</h2>
+    <span class="tag warm">静力计算 · 假设载荷</span></div>
+    <p>四个滑靴承受部分平台重量，其余由绳索承担。按 1 m 间距在 36 m 方仓中检查 1,369 个位置，平台参考高度为 2 m。只有沿 X 轴正反两个方向分别计算都能平衡的位置才计入表内。</p>
+    <div class="row"><label>滑靴摩擦系数 <select id="shoeMu">
+      <option>0</option><option selected>0.2</option><option>0.4</option></select></label>
+      <label>刮板阻力 <select id="bladeDrag">${[0,100,150,250,500,550].map(n =>
+        `<option value="${n}" ${n === 250 ? 'selected' : ''}>${n} N</option>`).join('')}</select></label></div>
+    <p id="shoeReadout" aria-live="polite"></p>
+    <div style="overflow:auto" tabindex="0"><table style="width:100%;min-width:480px;text-align:right;border-spacing:10px 6px">
+      <caption>不同粮面承重比例下的双向平衡点数</caption>
+      <thead><tr><th scope="col">布置</th>${shares.map(n => `<th scope="col">${n}%</th>`).join('')}</tr></thead>
+      <tbody id="shoeRows"></tbody>
+    </table></div>
+    <p class="note">色条按当前表中最大点数缩放。承重比例取表头指定值，模型允许四个滑靴独立分配非负支撑力。实际沉陷、接触压力和动态跟踪仍需验证，离散点数不能换算成连续作业面积。</p>
+    ${link('#progress','查看承载模型与合成数据拟合记录')}</section>`;
+  const mu = $('#shoeMu'), drag = $('#bladeDrag');
+  const draw = () => {
+    const rows = D.flotation.filter(r => r[1] === Number(mu.value) && r[2] === Number(drag.value));
+    const maximum = Math.max(1, ...rows.flatMap(r => r.slice(4)));
+    $('#shoeReadout').textContent = '粮面承重 75% 时，' + rows.map(r => r[0] + ' 有 ' + r[5] + ' 个双向平衡点').join('，') + '。';
+    $('#shoeRows').innerHTML = rows.map(([layout,,,geometry,...counts]) =>
+      `<tr><th scope="row" title="通过几何检查的点数为 ${geometry}">${layout}</th>${counts.map(n =>
+        `<td style="width:16%">${n}<div style="height:5px;background:var(--line)"><div style="height:100%;width:${100*n/maximum}%;background:var(--pine)"></div></div></td>`).join('')}</tr>`).join('');
+  };
+  mu.onchange = drag.onchange = draw;
+  draw();
 }
 function cable() {
   const { areas, comparison } = D.cable;
@@ -590,7 +622,7 @@ function progress() {
  ${Object.entries(D.sources || {})
    .map(
      ([name, s]) =>
-       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化', dynamics: '动力学复核', attitude: '姿态稳定' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
+       `<p>${link('#' + name, { experiments: '作业规划', workspace: '工作空间', timing: '轨迹验证', design: '布置优化', dynamics: '动力学复核', attitude: '姿态稳定', flotation: '粮面承载' }[name])}　v${s.version}<br><small>${s.utc.replace('T', ' ')} UTC</small></p>`,
    )
    .join('')}
  <p class="note">测试记录 ${(D.testTime || D.checked).replace('T', ' ')}（本机时间）<br>共 ${tests.tests} 项，失败 ${tests.failures} 项，错误 ${tests.errors} 项，跳过 ${tests.skipped} 项。测试独立统计，不代表各组实验都在这轮测试中运行。</p><div class="section">${link('#manage', '管理验证任务')}</div></section>
