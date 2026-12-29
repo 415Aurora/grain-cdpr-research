@@ -180,4 +180,30 @@ if (d.forward) {
   assert.deepEqual(trend.map(r => [r.rampMs, r.cap, r.noise, r.delayMs, r.shiftMs]).sort(),
     [[1000, 700, 0, 5, 0], [1000, 700, 1, 5, 50], [1000, 700, 1, 10, 50], [0, 900, 0, 5, 0]].sort());
 }
+if (d.cable) {
+  const { areas, comparison } = d.cable;
+  const ids = ['C6S', 'C8P', 'C8L', 'C8M', 'C8S'];
+  assert(d.attitude && areas.length === 5 && comparison.length === 80);
+  assert.deepEqual(areas.map(r => r.layout), ids);
+  for (const r of areas) {
+    assert.deepEqual(Object.keys(r).sort(), ['gapMm','layout','lower','margin','passes','seconds','upper']);
+    assert([r.seconds,r.lower,r.upper,r.gapMm,r.margin].every(v => Number.isFinite(v) && v >= 0));
+    assert(Number.isInteger(r.passes) && r.passes > 0 && r.seconds > 0);
+    assert(r.lower > 0 && r.lower <= r.upper && r.upper <= 1296);
+  }
+  const seen = new Set();
+  for (const r of comparison) {
+    assert.deepEqual(Object.keys(r).sort(), 'flags layout max_tension_N min_tension_N platform_jerk_m_s3 recovery slew_N_s stepMs test tilt_deg'.split(' '));
+    assert(ids.includes(r.layout) && [1, 0.5].includes(r.stepMs));
+    assert(['match','drop','servo','fast','soft25','soft50','soft75','soft'].includes(r.test));
+    seen.add([r.layout,r.test,r.stepMs].join(':'));
+    assert(r.flags.every(v => ['low','platform_accel','platform_jerk','slew'].includes(v)));
+    assert([r.min_tension_N,r.max_tension_N,r.tilt_deg,r.slew_N_s,r.platform_jerk_m_s3]
+      .every(v => Number.isFinite(v) && v >= 0));
+    assert(r.min_tension_N <= r.max_tension_N);
+    assert(r.recovery === null || (Number.isFinite(r.recovery) && r.recovery >= 0));
+    if (!r.flags.length) assert(r.slew_N_s <= 1000.000001 && r.platform_jerk_m_s3 <= 1.000001);
+  }
+  assert.equal(seen.size, comparison.length);
+}
 console.log('Verified snapshot', d.version, d.audit, 'cases and', d.path.length, 'frames');

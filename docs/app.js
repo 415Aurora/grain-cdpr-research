@@ -87,6 +87,7 @@ function home() {
      : []),
    ...(D.dynamics ? [['06', '动力学复核', '改变倾覆力矩上限，查看整条路径能否通过动态检查。', '#dynamics']] : []),
    ...(D.attitude ? [['07', '姿态稳定', '筛选四、六、八绳布置，比较静力余量和停刮仿真结果。', '#attitude']] : []),
+   ...(D.cable ? [['08', '纯绳作业', '在相同的往复路径上比较六绳和八绳平台的张力与回稳时间。', '#cable']] : []),
  ]
    .map(
      ([id, t, p, url]) =>
@@ -190,6 +191,7 @@ const routes = ['experiments', 'workspace', 'timing', 'replay'];
 if (D.design) routes.push('design');
 if (D.dynamics) routes.push('dynamics');
 if (D.attitude) routes.push('attitude');
+if (D.cable) routes.push('cable');
 function experiments(id) {
   const stamp = D.sources?.[id];
   main.innerHTML =
@@ -198,15 +200,60 @@ function experiments(id) {
       '实验数据',
       stamp
         ? `v${stamp.version}　·　${stamp.utc.replace('T', ' ')} UTC　·　仿真结果`
-        : '历史回放 · 录制版本见下方',
+        : id === 'cable' ? 'cable-only-1　·　无外部支承　·　MuJoCo 仿真' : '历史回放 · 录制版本见下方',
     ) +
     tabs(
-      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核', '姿态稳定'].slice(0, routes.length),
+      ['作业规划', '工作空间', '轨迹验证', '四屏回放', '布置优化', '动力学复核', '姿态稳定', '纯绳作业'].slice(0, routes.length),
       routes.indexOf(id),
       'route',
     ) +
     '<div id="result" class="section"></div>';
-  [planning, workspace, timing, replay, design, dynamics, attitude][routes.indexOf(id)]();
+  [planning, workspace, timing, replay, design, dynamics, attitude, cable][routes.indexOf(id)]();
+}
+function cable() {
+  const { areas, comparison } = D.cable;
+  const scenarios = {
+    match: '周期波动 · 4 秒', drop: '突然失载 · 原反馈', servo: '突然失载 · 调节反馈',
+    fast: '突然失载 · 快速反馈', soft25: '渐变 · 0.25 秒', soft50: '渐变 · 0.50 秒',
+    soft75: '渐变 · 0.75 秒', soft: '渐变 · 1.00 秒',
+  };
+  const violations = { low: '张力过低', platform_accel: '加速度', platform_jerk: '加加速度', slew: '张力变化率' };
+  const table = (heads, id) => `<div style="overflow:auto" tabindex="0">
+    <table style="width:100%;white-space:nowrap;text-align:right;border-spacing:12px 0;line-height:2.4">
+    <thead><tr>${heads.map(h => '<th scope="col">' + h + '</th>').join('')}</tr></thead>
+    <tbody id="${id}"></tbody></table></div>`;
+  $('#result').innerHTML = `<section class="panel">
+    <div class="row"><h2>同一路径下的六绳与八绳对照</h2><span class="tag warm">仅靠绳索牵引</span></div>
+    <p>平台在仓心沿两条各长 1.5 m 的作业带往返，中间横移 1.5 m。五种布置沿用相同的位置和时刻，整程约 37.07 秒。每种布置单独计算绳长和张力指令。</p>
+    <div class="row"><label>载荷与反馈 <select id="cableCase">${Object.entries(scenarios).map(([key, label]) =>
+      `<option value="${key}">${label}</option>`).join('')}</select></label>
+    <label>积分步长上限 <select id="cableStep"><option value="1">1 ms</option><option value="0.5">0.5 ms</option></select></label></div>
+    <p id="cableResult" aria-live="polite"></p>
+    ${table(['布置','单绳张力范围 N','最大倾角 °','回稳时间 s','张力变化率峰值 N/s','加加速度峰值 m/s³','判定或越限项'], 'cableRows')}
+    <p class="note">回稳时间从恢复阻力算起。过程中发生的越限仍计入判定。原反馈、调节反馈和快速反馈的位置增益依次为 1,400、700、350 N·m/m，速度增益依次为 48、96、72 N·m·s/m。</p>
+    </section><section class="panel section"><h2>各布局单独规划的仓心作业范围</h2>
+    <p>按 3 m 刮幅在仓心规划连续作业带。每种布置分别检查 7 组恒定载荷和 2 组周期载荷，各用两档积分步长。表中汇总每种布置的 18 次仿真，不随上方短路径设置变化。</p>
+    ${table(['布置','作业道数','用时 s','投影范围 m²','占全仓下界','最小绳间净距 mm','最小张力余量 N'], 'localRows')}
+    <p class="note">仓底面积为 1,296 m²。各布局的局部路线不同，投影面积不能直接用于判断抗扰能力。模型未验证绳垂、安装件占用空间或真实平粮效果。</p>
+    ${link('#attitude', '对照带外部支承的四绳仿真')}</section>`;
+  $('#localRows').innerHTML = [...areas].sort((a,b) => b.lower - a.lower).map(r =>
+    `<tr><th scope="row">${r.layout}</th><td>${r.passes}</td><td>${fmt(r.seconds,2)}</td>
+    <td>${fmt(Math.floor(r.lower*1000)/1000,3)} – ${fmt(Math.ceil(r.upper*1000)/1000,3)}</td>
+    <td>${pct(r.lower/1296)}</td><td>${fmt(r.gapMm,1)}</td><td>${fmt(r.margin,2)}</td></tr>`).join('');
+  const test = $('#cableCase'), step = $('#cableStep');
+  const redraw = () => {
+    const rows = comparison.filter(r => r.test === test.value && r.stepMs === Number(step.value));
+    const description = test.value === 'match' ? '阻力在 500 N 上下波动 50 N，方向偏差幅度为 2°。'
+      : test.value.startsWith('soft') ? '500 N 阻力逐渐降至零，保持 0.4 秒再恢复。所选时长为单侧变化时间。'
+      : '第 4 秒突然撤去 500 N 阻力，0.4 秒后恢复。控制器未提前获知失载。';
+    $('#cableResult').textContent = description + `本组 ${rows.length} 种布置中，${rows.filter(r => !r.flags.length).length} 种通过。`;
+    $('#cableRows').innerHTML = rows.map(r => `<tr><th scope="row">${r.layout}</th>
+      <td>${fmt(r.min_tension_N,2)} – ${fmt(r.max_tension_N,2)}</td><td>${fmt(r.tilt_deg,4)}</td>
+      <td>${r.recovery === null ? '—' : fmt(r.recovery,3)}</td><td>${fmt(r.slew_N_s,1)}</td>
+      <td>${fmt(r.platform_jerk_m_s3,3)}</td><td>${r.flags.length ? r.flags.map(k => violations[k]).join('、') : '<b>通过</b>'}</td></tr>`).join('');
+  };
+  test.onchange = step.onchange = redraw;
+  redraw();
 }
 function attitude() {
   const { layouts, groups } = D.attitude;

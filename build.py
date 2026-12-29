@@ -620,6 +620,67 @@ if (source / "attitude").is_dir():
             if len(schedule) != 1:
                 raise ValueError("Changed reference schedule")
             data["compensation"] = waves
+    cable = source / "attitude/cable"
+    if cable.is_dir():
+        layouts = "C6S C8P C8L C8M C8S".split()
+        local = "local rapid f450 f500 f550 f450m f450p f550m f550p".split()
+        common = "match drop servo fast soft25 soft50 soft75 soft".split()
+        expected = {(layout, test, step) for layout in layouts for test in local + common
+                    for step in (0.001, 0.0005)}
+        records = read("attitude/cable/index")
+        replays = {r["id"]: r for r in records}
+        with (cable / "trials.csv").open(encoding="utf-8-sig") as f:
+            trials = list(csv.DictReader(f))
+        if len(records) != 40 or len(replays) != 40 or len(trials) != len(expected):
+            raise ValueError("Incomplete cable study")
+        allowed = {"low", "platform_accel", "platform_jerk", "slew"}
+        grouped = {layout: [] for layout in layouts}
+        comparison = []
+        for row in trials:
+            layout, test, step = row["layout"], row["test"], float(row["step_s"])
+            expected.remove((layout, test, step))
+            key = test + "_" + layout
+            gains = {"servo": (700, 96), "fast": (350, 72)}.get(test, (1400, 48))
+            flags = row["violations"].split("|") if row["violations"] else []
+            if (row["id"] != key or row["measurement"] != "local_drum"
+                    or (float(row["position_feedback"]), float(row["velocity_feedback"])) != gains
+                    or row["route"] != ("local" if test in local else "matched")
+                    or any(float(row[k]) != 0 for k in ("guide_limit_Nm", "request_Nm", "support_Nm"))
+                    or set(flags) - allowed or row["status"] != ("violated" if flags else "passed")
+                    or int(row["phases"]) != 4 * int(row["work"]) - 1):
+                raise ValueError("Unexpected cable test conditions")
+            if step == 0.001 and key in replays:
+                ref = replays.pop(key)
+                summary = ref["summary"]
+                if (ref["study"] != "cable-only-1" or not summary["complete"]
+                        or summary["status"] != row["status"] or set(summary["violations"]) != set(flags)
+                        or not all(str(v) == row[k] for k, v in ref["assumptions"].items())
+                        or any(not math.isclose(float(row[k]), summary["peaks"][k], abs_tol=1e-8)
+                               for k in ("min_tension_N", "max_tension_N", "tilt_deg", "slew_N_s"))):
+                    raise ValueError("Cable replay disagrees with trial")
+            if test in local:
+                if flags or not 0 < float(row["lower_m2"]) <= float(row["upper_m2"]) <= 1296:
+                    raise ValueError("Review local cable route failures before updating area bounds")
+                grouped[layout].append(row)
+            else:
+                if int(row["work"]) != 2 or not math.isclose(float(row["duration_s"]), 37.0714285714):
+                    raise ValueError("Changed comparison path")
+                comparison.append(dict(layout=layout, test=test, stepMs=step * 1000, flags=flags,
+                                       recovery=float(row["settled_s"]) if row["settled_s"] else None,
+                                       **{k: round(finite(float(row[k])), 6) for k in
+                                          ("tilt_deg", "min_tension_N", "max_tension_N", "slew_N_s", "platform_jerk_m_s3")}))
+        if expected or replays:
+            raise ValueError("Missing cable cases")
+        areas = []
+        for layout, group in grouped.items():
+            if len({(row["duration_s"], row["work"]) for row in group}) != 1:
+                raise ValueError("Inconsistent local route")
+            areas.append(dict(layout=layout, passes=int(group[0]["work"]), seconds=float(group[0]["duration_s"]),
+                              lower=min(float(r["lower_m2"]) for r in group),
+                              upper=max(float(r["upper_m2"]) for r in group),
+                              gapMm=1000 * min(float(r["min_cable_gap_m"]) for r in group),
+                              margin=min(float(r["min_tension_margin_N"]) for r in group)))
+        data["cable"] = dict(areas=areas, comparison=comparison)
 check_public(data)
 for rows in files.values():
     check_public(rows)

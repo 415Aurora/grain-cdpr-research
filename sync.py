@@ -126,7 +126,7 @@ def prepare(project, manifest, title, note):
             def sections(path):
                 return json.loads(path.read_text("utf-8").split("=", 1)[1].strip().removesuffix(";")).keys()
             missing = (sections(DOCS / "data.js") - sections(stage / "data.js")) & {
-                "dynamics", "attitude", "motion", "forward", "compensation"
+                "dynamics", "attitude", "motion", "forward", "compensation", "cable"
             }
             if missing:
                 raise ValueError("Missing verified results: " + ", ".join(sorted(missing)))
